@@ -45,6 +45,16 @@ attackscout-agent help               print the usage
 | `1` | A finding reached `--fail-on`, or `db update` failed for a source |
 | `2` | Usage error: no command, unknown command or flag, unknown format, severity or language, output file not writable |
 
+`attackscout-agent help`, `--help` and `scan --help` or `db update --help` print the usage, with these codes and examples, on the standard output and exit `0`.
+
+## Report formats
+
+- `text`: for people, in English or French (`--lang`).
+- `json`: described by the JSON Schema [report.schema.json](report.schema.json). New optional fields may come in a minor version; existing fields are not removed or renamed.
+- `sarif`: SARIF 2.1.0, valid against the OASIS schema, for GitHub code scanning, GitLab and Azure DevOps.
+
+The CI checks both formats against their schemas on every change (`scripts/validate-reports.py`).
+
 ## Statuses and severities
 
 Check statuses: `pass`, `fail`, `not_applicable`, `not_checked`. A check is `fail` when it has at least one finding of severity `low` or above. Severities: `info`, `low`, `medium`, `high`, `critical`.
