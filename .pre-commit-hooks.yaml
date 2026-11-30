@@ -1,0 +1,11 @@
+# pre-commit hook: scans the repository (lockfiles, exposed files, web server
+# configuration) before each commit. pre-commit builds the tool with Go.
+# The scan is offline: run "attackscout-agent db update" once to check CVEs.
+- id: attackscout-agent
+  name: attackscout-agent scan
+  description: Read-only security check of the repository (CVE, end of life, exposed files, configuration).
+  entry: attackscout-agent scan --root . --project . --no-audit-link --fail-on high
+  language: golang
+  pass_filenames: false
+  always_run: true
+  stages: [pre-commit, pre-push, manual]

@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -105,7 +106,7 @@ func TestCommands(t *testing.T) {
 	if c, _, errs := runT(t, e, "nope"); c != ExitUsage || !strings.Contains(errs, "unknown command") {
 		t.Error("unknown command")
 	}
-	if c, out, _ := runT(t, e, "version"); c != ExitOK || out != "attackscout-agent "+Version+"\n" {
+	if c, out, _ := runT(t, e, "version"); c != ExitOK || out != "attackscout-agent "+version()+"\n" {
 		t.Error(out)
 	}
 	if c, out, _ := runT(t, e, "help"); c != ExitOK || !strings.Contains(out, "--format") || strings.Contains(out, report.AuditURL) {
@@ -357,6 +358,93 @@ func TestFormatsAndAuditLink(t *testing.T) {
 	for sev, want := range map[string]int{"critical": ExitOK, "high": ExitFindings, "medium": ExitFindings} {
 		if c, _, _ := runT(t, testEnv(), "scan", "--project", proj, "--db", db, "--format", "json", "--fail-on", sev); c != want {
 			t.Errorf("--fail-on %s: %d", sev, c)
+		}
+	}
+}
+
+// TestHelp checks that every way of asking for help prints the usage on the
+// standard output and exits 0, and that the usage documents the exit codes.
+func TestHelp(t *testing.T) {
+	e := testEnv()
+	for _, args := range [][]string{{"help"}, {"--help"}, {"-h"}, {"-help"}, {"scan", "--help"}, {"scan", "-h"},
+		{"db", "--help"}, {"db", "help"}, {"db", "update", "--help"}, {"db", "update", "-h"}} {
+		c, out, errs := runT(t, e, args...)
+		if c != ExitOK || !strings.Contains(out, "Usage:") || errs != "" {
+			t.Errorf("%v: code %d, stderr %q", args, c, errs)
+		}
+	}
+	for _, want := range []string{"Exit codes:", "  0  success", "  1  scan: a finding reached --fail-on", "  2  usage error", "Examples:"} {
+		if !strings.Contains(usage, want) {
+			t.Errorf("usage does not contain %q", want)
+		}
+	}
+}
+
+func TestResolveVersion(t *testing.T) {
+	info := func(v string, ok bool) func() (*debug.BuildInfo, bool) {
+		return func() (*debug.BuildInfo, bool) {
+			bi := &debug.BuildInfo{}
+			bi.Main.Version = v
+			return bi, ok
+		}
+	}
+	for _, tc := range []struct {
+		set, mod string
+		ok       bool
+		want     string
+	}{
+		{"1.2.3", "v9.9.9", true, "1.2.3"},
+		{"", "v0.2.2", true, "0.2.2"},
+		{"", "(devel)", true, "dev"},
+		{"", "", true, "dev"},
+		{"", "v0.2.2", false, "dev"},
+	} {
+		if got := resolveVersion(tc.set, info(tc.mod, tc.ok)); got != tc.want {
+			t.Errorf("resolveVersion(%q, %q) = %q, want %q", tc.set, tc.mod, got, tc.want)
+		}
+	}
+}
+
+// TestExitCodes runs the scan on test data and checks the exit code of each
+// threshold: the codes are part of the interface used by the CI templates.
+func TestExitCodes(t *testing.T) {
+	e := testEnv()
+	db := t.TempDir()
+	root := filepath.Join("..", "..", "testdata", "wordpress")
+	if c, _, _ := runT(t, e, "scan", "--root", root, "--db", db); c != ExitOK {
+		t.Errorf("no --fail-on: code %d, want 0", c)
+	}
+	if c, _, _ := runT(t, e, "scan", "--root", root, "--db", db, "--fail-on", "info"); c != ExitFindings {
+		t.Errorf("--fail-on info: code %d, want 1", c)
+	}
+	if c, _, _ := runT(t, e, "scan", "--root", root, "--db", db, "--fail-on", "none"); c != ExitOK {
+		t.Errorf("--fail-on none: code %d, want 0", c)
+	}
+	if c, _, _ := runT(t, e, "scan", "--bogus"); c != ExitUsage {
+		t.Errorf("unknown flag: code %d, want 2", c)
+	}
+}
+
+// TestSampleReports writes JSON and SARIF reports of the test data to the
+// directory named by ATTACKSCOUT_SAMPLE_REPORTS, for the schema validation of
+// scripts/validate-reports.py (run by the CI). Skipped when it is not set.
+func TestSampleReports(t *testing.T) {
+	dir := os.Getenv("ATTACKSCOUT_SAMPLE_REPORTS")
+	if dir == "" {
+		t.Skip("ATTACKSCOUT_SAMPLE_REPORTS not set")
+	}
+	db := localDB(t)
+	for _, site := range []string{"wordpress", "drupal", "joomla", "prestashop", "iis-bad"} {
+		for _, format := range []string{"json", "sarif"} {
+			for _, lang := range []string{"en", "fr"} {
+				out := filepath.Join(dir, site+"."+lang+"."+format)
+				args := []string{"scan", "--root", filepath.Join(td, site), "--project", filepath.Join(td, "project"),
+					"--project", filepath.Join(td, "project-more"), "--nginx", filepath.Join(td, "nginx"),
+					"--apache", filepath.Join(td, "apache"), "--db", db, "--format", format, "--lang", lang, "--output", out}
+				if c, _, errs := runT(t, testEnv(), args...); c != ExitOK {
+					t.Fatalf("%v: code %d %s", args, c, errs)
+				}
+			}
 		}
 	}
 }

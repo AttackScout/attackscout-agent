@@ -3,12 +3,14 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"time"
@@ -22,13 +24,27 @@ import (
 )
 
 // Version is set at build time with -ldflags "-X ...cli.Version=x.y.z".
-var Version = "0.2.0"
+// Left empty (go install), the module version of the build is used.
+var Version = ""
+
+// version returns the version printed by "version" and written in the reports.
+func version() string { return resolveVersion(Version, debug.ReadBuildInfo) }
+
+func resolveVersion(v string, read func() (*debug.BuildInfo, bool)) string {
+	if v != "" {
+		return v
+	}
+	if bi, ok := read(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+		return strings.TrimPrefix(bi.Main.Version, "v")
+	}
+	return "dev"
+}
 
 // Exit codes.
 const (
 	ExitOK       = 0
 	ExitFindings = 1 // a finding reached --fail-on
-	ExitUsage    = 2
+	ExitUsage    = 2 // usage error, or the report could not be written
 )
 
 // Remote locations, replaced by tests with local servers.
@@ -74,6 +90,7 @@ Usage:
   attackscout-agent scan [flags]       scan the server
   attackscout-agent db update [flags]  download the OSV databases (network)
   attackscout-agent version            print the version
+  attackscout-agent help               print this help
 
 Scan flags:
   --root DIR       web root (default: detected)
@@ -95,6 +112,18 @@ db update flags (downloads OSV archives, the CISA KEV list and endoflife.date da
   --db DIR         database directory (default: user cache)
   --ecosystems L   comma-separated OSV ecosystems (default: npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven
                    and the ecosystem of this system: Debian, Ubuntu, Alpine, Red Hat...)
+
+Exit codes:
+  0  success
+  1  scan: a finding reached --fail-on; db update: a source could not be downloaded
+  2  usage error (command, flag, format, severity, language), or the report
+     could not be written
+
+Examples:
+  attackscout-agent db update
+  attackscout-agent scan
+  attackscout-agent scan --root /var/www/html --fail-on high
+  attackscout-agent scan --project . --format sarif --output attackscout.sarif
 `
 
 // Run executes the command line and returns the exit code.
@@ -114,17 +143,37 @@ func run(args []string, stdout, stderr io.Writer, e env) int {
 		if len(args) > 1 && args[1] == "update" {
 			return runDBUpdate(args[2:], stdout, stderr, e)
 		}
+		if len(args) > 1 && isHelp(args[1]) {
+			_, _ = fmt.Fprint(stdout, usage)
+			return ExitOK
+		}
 		_, _ = fmt.Fprint(stderr, usage)
 		return ExitUsage
 	case "version", "--version", "-v":
-		_, _ = fmt.Fprintf(stdout, "attackscout-agent %s\n", Version)
+		_, _ = fmt.Fprintf(stdout, "attackscout-agent %s\n", version())
 		return ExitOK
-	case "help", "--help", "-h":
+	case "help", "--help", "-h", "-help":
 		_, _ = fmt.Fprint(stdout, usage)
 		return ExitOK
 	}
 	_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", args[0], usage)
 	return ExitUsage
+}
+
+func isHelp(a string) bool { return a == "help" || a == "--help" || a == "-h" || a == "-help" }
+
+// parseFlags parses the flags of a command: the help goes to the standard
+// output with exit code 0, an error to the standard error with exit code 2.
+func parseFlags(fs *flag.FlagSet, args []string, stdout io.Writer) (int, bool) {
+	err := fs.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		_, _ = fmt.Fprint(stdout, usage)
+		return ExitOK, false
+	}
+	if err != nil {
+		return ExitUsage, false
+	}
+	return ExitOK, true
 }
 
 type multi []string
@@ -150,9 +199,12 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	db := fs.String("db", "", "")
 	fs.Var(&projects, "project", "")
 	fs.Var(&certs, "cert", "")
-	fs.Usage = func() { _, _ = fmt.Fprint(stderr, usage) }
-	if err := fs.Parse(args); err != nil {
-		return ExitUsage
+	fs.Usage = func() {}
+	if code, ok := parseFlags(fs, args, stdout); !ok {
+		if code == ExitUsage {
+			_, _ = fmt.Fprint(stderr, usage)
+		}
+		return code
 	}
 	threshold, err := scan.ParseSeverity(*failOn)
 	if err != nil {
@@ -203,11 +255,11 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	}
 	switch *format {
 	case "json":
-		err = report.JSON(out, rep, Version, *lang)
+		err = report.JSON(out, rep, version(), *lang)
 	case "sarif":
-		err = report.SARIF(out, rep, Version, *lang)
+		err = report.SARIF(out, rep, version(), *lang)
 	default:
-		err = report.Text(out, rep, Version, *lang, !*noAudit)
+		err = report.Text(out, rep, version(), *lang, !*noAudit)
 	}
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
@@ -238,8 +290,12 @@ func runDBUpdate(args []string, stdout, stderr io.Writer, e env) int {
 		defaults = append(defaults, osEco)
 	}
 	ecos := fs.String("ecosystems", strings.Join(defaults, ","), "")
-	if err := fs.Parse(args); err != nil {
-		return ExitUsage
+	fs.Usage = func() {}
+	if code, ok := parseFlags(fs, args, stdout); !ok {
+		if code == ExitUsage {
+			_, _ = fmt.Fprint(stderr, usage)
+		}
+		return code
 	}
 	dir := *db
 	if dir == "" {
