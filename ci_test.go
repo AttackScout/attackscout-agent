@@ -40,10 +40,28 @@ func TestCIIntegrations(t *testing.T) {
 			t.Errorf("%s: %v", p, err)
 		}
 	}
+	// every template names the version of the last CHANGELOG entry
+	version := changelogVersion(t, read("CHANGELOG.md"))
 	for _, p := range []string{"ci/gitlab/attackscout-agent.gitlab-ci.yml", "ci/azure-devops/attackscout-agent.yml",
-		"ci/azure-devops/extension/vss-extension.json", "packaging/winget/manifests/a/AttackScout/AttackscoutAgent/0.2.0/AttackScout.AttackscoutAgent.yaml"} {
-		if !strings.Contains(read(p), "0.2.0") {
-			t.Errorf("%s does not name version 0.2.0", p)
+		"ci/azure-devops/extension/vss-extension.json", "ci/azure-devops/extension/tasks/AttackScoutAgentV0/index.js",
+		"ci/azure-devops/extension/tasks/AttackScoutAgentV0/task.json", "README.md", "README.fr.md",
+		"docs/github-actions.md", "docs/gitlab-ci.md", "docs/install.md"} {
+		if !strings.Contains(read(p), version) {
+			t.Errorf("%s does not name version %s", p, version)
 		}
 	}
+}
+
+// changelogVersion returns the version of the first "## x.y.z" title.
+func changelogVersion(t *testing.T, changelog string) string {
+	t.Helper()
+	for _, line := range strings.Split(changelog, "\n") {
+		if rest, ok := strings.CutPrefix(line, "## "); ok {
+			if v, _, _ := strings.Cut(rest, " "); v != "" {
+				return v
+			}
+		}
+	}
+	t.Fatal("no version in CHANGELOG.md")
+	return ""
 }

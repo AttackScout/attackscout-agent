@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.2 - unreleased
+
+### Added
+
+- Linux packages attached to each release: `.deb` (Debian, Ubuntu), `.rpm` (Red Hat, Rocky Linux, AlmaLinux, Fedora, SUSE), `.apk` (Alpine) and Arch Linux, for amd64 and arm64.
+- Install scripts that check the SHA-256 of the download against `checksums.txt`: `install.sh` (Linux, macOS) and `install.ps1` (Windows, no administrator rights).
+- pre-commit hook (`.pre-commit-hooks.yaml`).
+- JSON Schema of the JSON report (`docs/report.schema.json`); the CI validates the JSON reports against it and the SARIF reports against the SARIF 2.1.0 schema.
+- `--help` on every command, and the exit codes and examples in the help text.
+- Release workflow: goreleaser runs on each version tag; AUR (`attackscout-agent-bin`) and winget manifests are generated with the release.
+
+### Changed
+
+- `attackscout-agent scan --help` and `db update --help` print the help on the standard output and exit 0 (they exited 2).
+- The version comes from the build: `go install ...@v0.2.2` prints `0.2.2` instead of the version written in the source.
+- The GitHub Action uploads SARIF with `github/codeql-action/upload-sarif@v4` (v3 is deprecated).
+- `go.mod` is tidy, and the CI checks it.
+
 ## 0.2.0 - 2026-11-26
 
 ### Added

@@ -24,36 +24,33 @@ Il complète [AttackScout](https://attackscout.com/fr?utm_source=attackscout-age
 
 ## Installation sous Linux, macOS et Windows
 
-Avec Go 1.26 ou plus récent :
+Linux et macOS (vérifie le SHA-256 avec `checksums.txt`, installe dans `/usr/local/bin` ou `~/.local/bin`) :
 
 ```sh
-go install github.com/attackscout/attackscout-agent@latest
+curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/install.sh | sh
 ```
 
-Des binaires pour Linux, macOS et Windows (amd64 et arm64) sont joints à chaque [version GitHub](https://github.com/AttackScout/attackscout-agent/releases), avec un fichier `checksums.txt`. Les archives s'appellent `attackscout-agent_<version>_<os>_<arch>.tar.gz` (`.zip` sous Windows).
+Windows (PowerShell, sans droits d'administrateur) :
 
-Linux et macOS (remplacez la version et l'architecture) :
-
-```sh
-curl -LO https://github.com/AttackScout/attackscout-agent/releases/download/vX.Y.Z/attackscout-agent_X.Y.Z_linux_amd64.tar.gz
-curl -LO https://github.com/AttackScout/attackscout-agent/releases/download/vX.Y.Z/checksums.txt
-sha256sum --check --ignore-missing checksums.txt
-tar -xzf attackscout-agent_X.Y.Z_linux_amd64.tar.gz
-sudo install attackscout-agent /usr/local/bin/
+```powershell
+irm https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/install.ps1 | iex
 ```
-
-Windows (PowerShell) : téléchargez le `.zip` depuis la page de la version, comparez-le à `checksums.txt` avec `Get-FileHash -Algorithm SHA256`, extrayez-le, puis lancez `.\attackscout-agent.exe scan`.
 
 Paquets :
 
 | Canal | Commande |
 |---|---|
-| Homebrew | `brew install --cask attackscout/tap/attackscout-agent` |
-| Scoop | `scoop bucket add attackscout https://github.com/AttackScout/scoop-bucket` puis `scoop install attackscout-agent` |
-| winget | `winget install AttackScout.AttackscoutAgent` |
-| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.2.0` |
+| Homebrew (macOS, Linux) | `brew install --cask attackscout/tap/attackscout-agent` |
+| Scoop (Windows) | `scoop bucket add attackscout https://github.com/AttackScout/scoop-bucket` puis `scoop install attackscout-agent` |
+| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.2.2_amd64.deb` (joint à la version) |
+| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.2.2-1.x86_64.rpm` (joint à la version) |
+| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.2.2_x86_64.apk` (joint à la version) |
+| Go 1.26+ | `go install github.com/attackscout/attackscout-agent@latest` |
+| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.2.2` |
+| winget (Windows) | Bientôt : le paquet n'est pas encore accepté dans `microsoft/winget-pkgs`. En attendant, utilisez le script ou Scoop. |
+| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.2.2`, crochet `attackscout-agent` |
 
-Vérifiez l'installation avec `attackscout-agent version`. Détails (en anglais) : [install](docs/install.md).
+Des archives pour Linux, macOS et Windows (amd64 et arm64) et `checksums.txt` sont jointes à chaque [version GitHub](https://github.com/AttackScout/attackscout-agent/releases). Vérifiez l'installation avec `attackscout-agent version`. Détails, installation manuelle et vérification des sommes (en anglais) : [install](docs/install.md).
 
 ## Démarrage rapide et exemple de sortie
 
@@ -76,7 +73,7 @@ attackscout-agent scan --root /var/www/site --project /srv/app
 La sortie ci-dessous est réelle : elle vient de l'outil lancé sur le faux site WordPress et la configuration nginx du dossier `testdata/` de ce dépôt, sur une machine Windows (d'où la ligne « non applicable » pour les droits ; sous Linux ils sont contrôlés). Elle est abrégée : la liste des constats est coupée là où c'est indiqué.
 
 ```text
-AttackScout agent 0.2.0 - analyse locale, en lecture seule
+AttackScout agent 0.2.2 - analyse locale, en lecture seule
 Réseau : rien n'a été envoyé
 root: wordpress
 nginx: nginx
@@ -173,7 +170,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AttackScout/attackscout-agent@v0.2.0
+      - uses: AttackScout/attackscout-agent@v0.2.2
         with:
           fail-on: high
           args: --lang fr
@@ -181,7 +178,7 @@ jobs:
 
 | Plateforme | Comment | Guide (en anglais) |
 |---|---|---|
-| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.2.0`, alertes dans l'onglet Sécurité | [GitHub Actions](docs/github-actions.md) |
+| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.2.2`, alertes dans l'onglet Sécurité | [GitHub Actions](docs/github-actions.md) |
 | GitLab CI | `include:` de `ci/gitlab/attackscout-agent.gitlab-ci.yml`, artefacts SARIF et JSON | [GitLab CI](docs/gitlab-ci.md) |
 | Azure DevOps | modèle `ci/azure-devops/attackscout-agent.yml` ou tâche `AttackScoutAgent@0` | [Azure DevOps](docs/azure-devops.md) |
 | Autre | `attackscout-agent scan --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
