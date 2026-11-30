@@ -1,6 +1,6 @@
 # Fills the InstallerSha256 values of the winget manifests from the
 # checksums.txt of a release. Reads a local file; downloads nothing.
-#   pwsh packaging/winget/fill-checksums.ps1 -Version 0.2.0 -Checksums dist/checksums.txt
+#   pwsh packaging/winget/fill-checksums.ps1 -Version 0.2.2 -Checksums dist/checksums.txt
 param(
     [Parameter(Mandatory = $true)][string]$Version,
     [Parameter(Mandatory = $true)][string]$Checksums

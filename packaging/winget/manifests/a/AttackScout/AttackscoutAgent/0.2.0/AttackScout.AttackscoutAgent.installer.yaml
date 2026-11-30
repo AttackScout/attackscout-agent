@@ -12,9 +12,9 @@ ReleaseDate: 2026-11-26
 Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/AttackScout/attackscout-agent/releases/download/v0.2.0/attackscout-agent_0.2.0_windows_amd64.zip
-    InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
+    InstallerSha256: 197F2C55EC3BB4DCADC8BABDF05FF9697D3D1C3B99B795BFFF9728F23F44F74B
   - Architecture: arm64
     InstallerUrl: https://github.com/AttackScout/attackscout-agent/releases/download/v0.2.0/attackscout-agent_0.2.0_windows_arm64.zip
-    InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
+    InstallerSha256: 9B65F8B750D74FBC8721E273C30F960FD51065F5D4EAFB83F19D2804A62AC772
 ManifestType: installer
 ManifestVersion: 1.9.0

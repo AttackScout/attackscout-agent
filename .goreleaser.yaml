@@ -1,10 +1,15 @@
-# Release configuration. Run "goreleaser release --clean" from a tag; nothing
-# is published by this file alone. Publishing needs:
-#   - GITHUB_TOKEN with access to AttackScout/attackscout-agent (release);
-#   - HOMEBREW_TAP_GITHUB_TOKEN for AttackScout/homebrew-tap (formula);
+# Release configuration, run by .github/workflows/release.yml when a v* tag is
+# pushed (or by hand: "goreleaser release --clean"). Nothing is published by
+# this file alone. Publishing needs:
+#   - GITHUB_TOKEN with access to AttackScout/attackscout-agent (release, and
+#     the ghcr.io image with the packages: write permission);
+#   - HOMEBREW_TAP_GITHUB_TOKEN for AttackScout/homebrew-tap (cask);
 #   - SCOOP_BUCKET_GITHUB_TOKEN for AttackScout/scoop-bucket (manifest);
-#   - "docker login ghcr.io" with a token that can push packages.
-# The winget manifests are prepared in packaging/winget.
+#   - optional: AUR_KEY (SSH key of the AUR account) for attackscout-agent-bin;
+#   - optional: WINGET_GITHUB_TOKEN for the AttackScout/winget-pkgs fork, which
+#     opens the pull request to microsoft/winget-pkgs.
+# Without the optional secrets, the AUR and winget files are only written to
+# dist/ and attached nowhere. The .deb, .rpm and .apk packages go to the release.
 version: 2
 
 project_name: attackscout-agent
@@ -39,6 +44,34 @@ archives:
       - README.md
       - README.fr.md
       - CHANGELOG.md
+
+nfpms:
+  - id: packages
+    package_name: attackscout-agent
+    file_name_template: "{{ .ConventionalFileName }}"
+    vendor: AttackScout
+    homepage: https://github.com/AttackScout/attackscout-agent
+    maintainer: AttackScout <attackscout.official@gmail.com>
+    description: |-
+      Read-only website security check from inside the server.
+      Known CVEs (OSV) flagged with the CISA KEV list, end of life, exposed
+      files, permissions, wp-config.php, nginx/Apache/IIS headers and
+      certificates. Text, JSON and SARIF reports. No network by default.
+    license: MIT
+    section: utils
+    formats: [deb, rpm, apk, archlinux]
+    bindir: /usr/bin
+    contents:
+      - src: LICENSE
+        dst: /usr/share/doc/attackscout-agent/LICENSE
+      - src: NOTICE
+        dst: /usr/share/doc/attackscout-agent/NOTICE
+      - src: README.md
+        dst: /usr/share/doc/attackscout-agent/README.md
+    rpm:
+      group: Applications/System
+    archlinux:
+      packager: AttackScout <attackscout.official@gmail.com>
 
 checksum:
   name_template: checksums.txt
@@ -103,3 +136,52 @@ dockers_v2:
       org.opencontainers.image.revision: "{{ .FullCommit }}"
       org.opencontainers.image.source: https://github.com/AttackScout/attackscout-agent
       org.opencontainers.image.licenses: MIT
+
+aurs:
+  - name: attackscout-agent-bin
+    homepage: https://github.com/AttackScout/attackscout-agent
+    description: Read-only website security check from inside the server (CVE, KEV, end of life, exposed files)
+    maintainers:
+      - AttackScout <attackscout.official@gmail.com>
+    license: MIT
+    provides: [attackscout-agent]
+    conflicts: [attackscout-agent]
+    private_key: '{{ index .Env "AUR_KEY" }}'
+    git_url: ssh://aur@aur.archlinux.org/attackscout-agent-bin.git
+    skip_upload: '{{ if index .Env "AUR_KEY" }}false{{ else }}true{{ end }}'
+    commit_msg_template: "attackscout-agent {{ .Tag }}"
+    package: |-
+      install -Dm755 "./attackscout-agent" "${pkgdir}/usr/bin/attackscout-agent"
+      install -Dm644 "./LICENSE" "${pkgdir}/usr/share/licenses/attackscout-agent/LICENSE"
+      install -Dm644 "./README.md" "${pkgdir}/usr/share/doc/attackscout-agent/README.md"
+
+winget:
+  - name: AttackScout agent
+    package_identifier: AttackScout.AttackscoutAgent
+    publisher: AttackScout
+    publisher_url: https://attackscout.com/en
+    publisher_support_url: https://github.com/AttackScout/attackscout-agent/issues
+    homepage: https://github.com/AttackScout/attackscout-agent
+    short_description: Read-only website security check from inside the server.
+    description: |-
+      attackscout-agent checks a website from inside its server or repository: known CVEs (OSV) flagged with the CISA KEV list,
+      end of life (endoflife.date), exposed .git, .env and backups, phpinfo pages, permissions, wp-config.php and web server
+      configuration. It only reads, and uses the network only for "db update". Text, JSON and SARIF reports.
+    license: MIT
+    license_url: https://github.com/AttackScout/attackscout-agent/blob/main/LICENSE
+    release_notes_url: https://github.com/AttackScout/attackscout-agent/blob/main/CHANGELOG.md
+    tags: [security, cve, vulnerability, sarif, wordpress, devsecops]
+    commit_msg_template: "New version: AttackScout.AttackscoutAgent {{ .Version }}"
+    skip_upload: '{{ if index .Env "WINGET_GITHUB_TOKEN" }}false{{ else }}true{{ end }}'
+    repository:
+      owner: AttackScout
+      name: winget-pkgs
+      branch: "AttackScout.AttackscoutAgent-{{ .Version }}"
+      token: '{{ index .Env "WINGET_GITHUB_TOKEN" }}'
+      pull_request:
+        enabled: true
+        draft: true
+        base:
+          owner: microsoft
+          name: winget-pkgs
+          branch: master
