@@ -51,7 +51,7 @@ Packages:
 |---|---|
 | Homebrew | `brew install --cask attackscout/tap/attackscout-agent` |
 | Scoop | `scoop bucket add attackscout https://github.com/AttackScout/scoop-bucket` then `scoop install attackscout-agent` |
-| winget | `winget install AttackScout.AttackscoutAgent` |
+| winget | Coming soon: the package is not yet accepted in `microsoft/winget-pkgs`. Use the `.zip` or Scoop meanwhile. |
 | Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.2.0` |
 
 Check the install with `attackscout-agent version`. Details: [install](docs/install.md).

@@ -1,4 +1,4 @@
-# Install attackscout-agent: Homebrew, Scoop, winget, Docker or a binary
+# Install attackscout-agent: Homebrew, Scoop, Docker or a binary (winget coming soon)
 
 attackscout-agent is one static binary for Linux, macOS and Windows (amd64 and arm64). Pick the channel of your system.
 
@@ -6,7 +6,7 @@ attackscout-agent is one static binary for Linux, macOS and Windows (amd64 and a
 |---|---|
 | Homebrew (macOS, Linux) | `brew install --cask attackscout/tap/attackscout-agent` |
 | Scoop (Windows) | `scoop bucket add attackscout https://github.com/AttackScout/scoop-bucket` then `scoop install attackscout-agent` |
-| winget (Windows) | `winget install AttackScout.AttackscoutAgent` |
+| winget (Windows) | Coming soon: the package is not yet accepted in `microsoft/winget-pkgs`. Use the `.zip` or Scoop meanwhile. |
 | Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.2.0` |
 | Go | `go install github.com/attackscout/attackscout-agent@latest` |
 | Binary | archives and `checksums.txt` on the [GitHub releases](https://github.com/AttackScout/attackscout-agent/releases) |
