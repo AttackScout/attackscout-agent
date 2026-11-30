@@ -34,3 +34,67 @@ jobs:
           total=$(go tool cover -func=coverage.out | awk '/^total:/ {print substr($3, 1, length($3)-1)}')
           echo "coverage: ${total}%"
           awk -v t="$total" 'BEGIN { exit (t >= 90) ? 0 : 1 }'
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: go mod tidy
+        run: go mod tidy -diff
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+
+  reports:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: JSON and SARIF reports against their schemas
+        run: |
+          pip install jsonschema
+          mkdir -p "${RUNNER_TEMP}/reports"
+          ATTACKSCOUT_SAMPLE_REPORTS="${RUNNER_TEMP}/reports" go test ./internal/cli/ -run TestSampleReports -count=1
+          python scripts/validate-reports.py "${RUNNER_TEMP}/reports"
+
+  packaging:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: shellcheck install.sh
+        run: shellcheck install.sh
+      - name: install.sh installs the latest release
+        run: |
+          ATTACKSCOUT_INSTALL_DIR="${RUNNER_TEMP}/bin" sh install.sh
+          "${RUNNER_TEMP}/bin/attackscout-agent" version
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: check
+
+  install-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: install.ps1 installs the latest release
+        shell: pwsh
+        env:
+          ATTACKSCOUT_INSTALL_DIR: ${{ runner.temp }}\bin
+          ATTACKSCOUT_NO_MODIFY_PATH: "1"
+        run: |
+          ./install.ps1
+          & "$env:ATTACKSCOUT_INSTALL_DIR\attackscout-agent.exe" version
