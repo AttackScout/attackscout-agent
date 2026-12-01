@@ -126,6 +126,9 @@ type Options struct {
 	KEV vulns.KEV
 	// SysRoot is where the system package databases are read ("/").
 	SysRoot string
+	// Progress, when set, is told each step (see inventory.Options.Progress;
+	// scan adds "web-config", "cve" and "checks").
+	Progress func(step string, n, total int, detail string)
 }
 
 // Run executes every check.
@@ -140,8 +143,13 @@ func Run(ctx context.Context, o Options) Report {
 		o.GOOS = runtime.GOOS
 	}
 	rep := Report{EOLDate: o.EOL.Updated, Root: o.Root, Nginx: o.Nginx, Apache: o.Apache, Generated: o.Now.UTC(), CVEMode: "none"}
+	prog := o.Progress
+	if prog == nil {
+		prog = func(string, int, int, string) {}
+	}
+	prog("web-config", 0, 0, "")
 	web := LoadWebConfig(o.Nginx, o.Apache, o.Root)
-	inv := inventory.Collect(inventory.Options{Root: o.Root, Projects: o.Projects, Exec: o.Exec, PHPHintDirs: o.PHPHintDirs, ConfigText: web.Text(), SysRoot: o.SysRoot})
+	inv := inventory.Collect(inventory.Options{Root: o.Root, Projects: o.Projects, Exec: o.Exec, PHPHintDirs: o.PHPHintDirs, ConfigText: web.Text(), SysRoot: o.SysRoot, Progress: o.Progress})
 	rep.ReadErrors = inv.Errors
 
 	add := func(id string, fs []Finding, empty Status, note i18n.Msg) {
@@ -159,6 +167,7 @@ func Run(ctx context.Context, o Options) Report {
 	}
 
 	// 1. End of life
+	prog("checks", 0, 0, "")
 	eolFs, known := CheckEOL(inv.Components, o.EOL, o.Now)
 	if known == 0 {
 		add("end-of-life", eolFs, NotChecked, i18n.M("note.eol.none"))
@@ -167,6 +176,7 @@ func Run(ctx context.Context, o Options) Report {
 	}
 
 	// 2. CVE
+	prog("cve", 0, 0, "")
 	vfs, items, st, note, unchecked, mode := CheckVulns(ctx, inv.Components, o.Matcher)
 	rep.Items, rep.Unchecked, rep.CVEMode = items, unchecked, mode
 	rep.KEVLoaded = o.KEV != nil

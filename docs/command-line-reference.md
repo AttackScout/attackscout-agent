@@ -27,6 +27,8 @@ attackscout-agent help               print the usage
 | `--lang LANG` | `en` (default) or `fr` |
 | `--online` | Query api.osv.dev (sends package names, versions and ecosystems only) |
 | `--db DIR` | Database directory (OSV archives, CISA KEV, endoflife.date). Default: user cache directory + `attackscout-agent` |
+| `--quiet` | Print nothing on stderr except errors (progress and summary hidden) |
+| `--verbose` | Also print every file read on stderr |
 
 ## db update flags
 

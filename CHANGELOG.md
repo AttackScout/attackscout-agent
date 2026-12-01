@@ -1,6 +1,17 @@
 # Changelog
 
-## 0.2.2 - unreleased
+## 0.2.3 - unreleased
+
+### Added
+
+- Every component and finding shows where it was found: `install_path` and `detected_by` (file, command or hint) next to `source`, in the text, JSON and SARIF reports (SARIF: `install_path`, `detection_source`, `detected_by` properties).
+- Live progress on stderr (step, project n/N, elapsed time) and a final summary: projects, files, packages, duration. `--verbose` lists every file read; `--quiet` prints nothing but errors. The standard output is unchanged.
+
+### Changed
+
+- The CVE column says to run `attackscout-agent db update` instead of "CVEs not checked".
+
+## 0.2.2 - 2026-12-01
 
 ### Added
 

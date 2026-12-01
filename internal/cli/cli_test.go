@@ -127,7 +127,7 @@ func TestCommands(t *testing.T) {
 func TestDefaultScanUsesNoNetwork(t *testing.T) {
 	before, refused := netGuard.calls.Load(), vulns.Refusals()
 	db := localDB(t)
-	code, out, errs := runT(t, testEnv(), "scan", "--root", filepath.Join(td, "wordpress"), "--project", filepath.Join(td, "project"),
+	code, out, errs := runT(t, testEnv(), "scan", "--quiet", "--root", filepath.Join(td, "wordpress"), "--project", filepath.Join(td, "project"),
 		"--project", filepath.Join(td, "terraform"), "--nginx", filepath.Join(td, "nginx"), "--db", db)
 	if code != ExitOK || errs != "" {
 		t.Fatalf("code %d: %s", code, errs)

@@ -121,6 +121,10 @@ type Options struct {
 	// SysRoot is where the package databases of the system are read ("/"),
 	// empty to skip them.
 	SysRoot string
+	// Progress, when set, is told each step: "runtimes", "system",
+	// "project" (n of total, directory) and "file" (each file a component
+	// was read from).
+	Progress func(step string, n, total int, detail string)
 }
 
 // Result is the inventory and the errors met while reading lockfiles.
@@ -132,18 +136,26 @@ type Result struct {
 // Collect builds the inventory.
 func Collect(o Options) Result {
 	var r Result
+	prog := o.Progress
+	if prog == nil {
+		prog = func(string, int, int, string) {}
+	}
 	if o.Exec == nil {
 		o.Exec = func(string, ...string) (string, error) { return "", os.ErrNotExist }
 	}
+	prog("runtimes", 0, 0, "")
 	r.Components = append(r.Components, Runtimes(o)...)
 	r.Components = append(r.Components, WebServers(o.Exec)...)
+	prog("system", 0, 0, o.SysRoot)
 	sys, err := SystemPackages(o.SysRoot)
 	if err != nil {
 		r.Errors = append(r.Errors, err.Error())
 	}
 	r.Components = append(r.Components, sys...)
 	dirs := dedupe(append([]string{o.Root}, o.Projects...))
-	for _, d := range dirs {
+	for i, d := range dirs {
+		prog("project", i+1, len(dirs), d)
+		before := len(r.Components)
 		if d == o.Root {
 			r.Components = append(r.Components, CMS(d)...)
 		}
@@ -155,6 +167,13 @@ func Collect(o Options) Result {
 		r.Components = append(r.Components, withoutFrameworks(deps, fw)...)
 		r.Components = append(r.Components, fw...)
 		r.Components = append(r.Components, Terraform(d)...)
+		seen := map[string]bool{}
+		for _, c := range r.Components[before:] {
+			if c.Source != "" && !seen[c.Source] {
+				seen[c.Source] = true
+				prog("file", 0, 0, c.Source)
+			}
+		}
 	}
 	r.Components = append(r.Components, TerraformBinaries(o.Exec)...)
 	r.Components = uniq(r.Components)

@@ -107,6 +107,8 @@ Scan flags:
   --lang LANG      en (default) or fr
   --online         query api.osv.dev (sends package names, versions and ecosystems only)
   --db DIR         database directory (default: user cache)
+  --quiet          print nothing on stderr except errors
+  --verbose        also print every file read on stderr
 
 db update flags (downloads OSV archives, the CISA KEV list and endoflife.date data):
   --db DIR         database directory (default: user cache)
@@ -197,6 +199,8 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	lang := fs.String("lang", "en", "")
 	online := fs.Bool("online", false, "")
 	db := fs.String("db", "", "")
+	quiet := fs.Bool("quiet", false, "")
+	verbose := fs.Bool("verbose", false, "")
 	fs.Var(&projects, "project", "")
 	fs.Var(&certs, "cert", "")
 	fs.Usage = func() {}
@@ -242,7 +246,14 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	o := scan.Options{Root: *root, Projects: projects, Nginx: *nginx, Apache: *apache, Certs: certs,
 		Now: e.now(), Exec: e.exec, PHPHintDirs: e.phpDirs, Matcher: m, GOOS: e.goos,
 		EOL: eol.Load(dbDir), KEV: vulns.LoadKEV(dbDir), SysRoot: *sysroot}
+	if *quiet && *verbose {
+		_, _ = fmt.Fprintln(stderr, "--quiet and --verbose cannot be used together")
+		return ExitUsage
+	}
+	prog := newProgress(stderr, *quiet, *verbose, nil)
+	o.Progress = prog.step
 	rep := scan.Run(context.Background(), o)
+	prog.summary(len(rep.Items))
 	out := stdout
 	if *output != "" {
 		f, ferr := os.Create(*output)
