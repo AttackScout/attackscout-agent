@@ -103,9 +103,9 @@ homebrew_casks:
     binaries: [attackscout-agent]
     hooks:
       post:
-        install: |
-          if OS.mac?
-            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/attackscout-agent"]
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/attackscout-agent"]
           end
 
 scoops:
