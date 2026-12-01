@@ -5,7 +5,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/install.sh | sh
 #
 # Environment:
-#   ATTACKSCOUT_VERSION      version to install, for example 0.2.2 (default: latest)
+#   ATTACKSCOUT_VERSION      version to install, for example 0.2.3 (default: latest)
 #   ATTACKSCOUT_INSTALL_DIR  target directory (default: /usr/local/bin when
 #                            writable or with sudo, else ~/.local/bin)
 #

@@ -394,10 +394,10 @@ func TestResolveVersion(t *testing.T) {
 		want     string
 	}{
 		{"1.2.3", "v9.9.9", true, "1.2.3"},
-		{"", "v0.2.2", true, "0.2.2"},
+		{"", "v0.2.3", true, "0.2.3"},
 		{"", "(devel)", true, "dev"},
 		{"", "", true, "dev"},
-		{"", "v0.2.2", false, "dev"},
+		{"", "v0.2.3", false, "dev"},
 	} {
 		if got := resolveVersion(tc.set, info(tc.mod, tc.ok)); got != tc.want {
 			t.Errorf("resolveVersion(%q, %q) = %q, want %q", tc.set, tc.mod, got, tc.want)

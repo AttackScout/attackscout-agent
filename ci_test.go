@@ -31,6 +31,14 @@ func TestCIIntegrations(t *testing.T) {
 			t.Errorf("%s writes no SARIF report", p)
 		}
 	}
+	for _, line := range strings.Split(read("action.yml"), "\n") {
+		if desc, ok := strings.CutPrefix(line, "description: "); ok {
+			if n := len([]rune(strings.TrimSpace(desc))); n > 125 {
+				t.Errorf("action.yml description is %d characters, the Marketplace limit is 125", n)
+			}
+			break
+		}
+	}
 	if !strings.Contains(read("action.yml"), "github/codeql-action/upload-sarif") {
 		t.Error("action.yml must upload the SARIF report")
 	}

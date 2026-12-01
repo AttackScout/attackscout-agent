@@ -8,11 +8,11 @@ attackscout-agent is one static binary for Linux, macOS and Windows (amd64 and a
 | Script (Windows) | `irm https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/install.ps1 \| iex` |
 | Homebrew (macOS, Linux) | `brew install --cask attackscout/tap/attackscout-agent` |
 | Scoop (Windows) | `scoop bucket add attackscout https://github.com/AttackScout/scoop-bucket` then `scoop install attackscout-agent` |
-| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.2.2_amd64.deb` |
-| Red Hat, Rocky, AlmaLinux, Fedora, SUSE | `sudo dnf install ./attackscout-agent-0.2.2-1.x86_64.rpm` (or `zypper install`) |
-| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.2.2_x86_64.apk` |
-| Arch Linux | `sudo pacman -U ./attackscout-agent-0.2.2-1-x86_64.pkg.tar.zst` |
-| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.2.2` |
+| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.2.3_amd64.deb` |
+| Red Hat, Rocky, AlmaLinux, Fedora, SUSE | `sudo dnf install ./attackscout-agent-0.2.3-1.x86_64.rpm` (or `zypper install`) |
+| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.2.3_x86_64.apk` |
+| Arch Linux | `sudo pacman -U ./attackscout-agent-0.2.3-1-x86_64.pkg.tar.zst` |
+| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.2.3` |
 | Go 1.26+ | `go install github.com/attackscout/attackscout-agent@latest` |
 | winget (Windows) | Coming soon: the package is not yet accepted in `microsoft/winget-pkgs`. Use the script or Scoop meanwhile. |
 | Binary | archives and `checksums.txt` on the [GitHub releases](https://github.com/AttackScout/attackscout-agent/releases) |
@@ -25,7 +25,7 @@ The `.deb`, `.rpm`, `.apk` and Arch packages are attached to each release, for a
 
 | Variable | Default | Effect |
 |---|---|---|
-| `ATTACKSCOUT_VERSION` | `latest` | Version to install, for example `0.2.2` |
+| `ATTACKSCOUT_VERSION` | `latest` | Version to install, for example `0.2.3` |
 | `ATTACKSCOUT_INSTALL_DIR` | `/usr/local/bin` when writable (or with `sudo` without password), else `~/.local/bin`; on Windows `%LOCALAPPDATA%\Programs\attackscout-agent` | Target directory |
 | `ATTACKSCOUT_NO_MODIFY_PATH` | unset | Windows: `1` leaves the user `PATH` unchanged |
 
@@ -34,7 +34,7 @@ To read the script before running it:
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/install.sh
 less install.sh
-ATTACKSCOUT_VERSION=0.2.2 sh install.sh
+ATTACKSCOUT_VERSION=0.2.3 sh install.sh
 ```
 
 ## Docker
@@ -43,9 +43,9 @@ The image runs as an unprivileged user and scans `/src` by default. Mount the di
 
 ```sh
 docker run --rm -v attackscout-db:/home/scanner/.cache -v "$PWD:/src:ro" \
-  ghcr.io/attackscout/attackscout-agent:0.2.2 db update --db /home/scanner/.cache/attackscout-agent
+  ghcr.io/attackscout/attackscout-agent:0.2.3 db update --db /home/scanner/.cache/attackscout-agent
 docker run --rm -v attackscout-db:/home/scanner/.cache -v "$PWD:/src:ro" \
-  ghcr.io/attackscout/attackscout-agent:0.2.2 scan --root /src --project /src --db /home/scanner/.cache/attackscout-agent
+  ghcr.io/attackscout/attackscout-agent:0.2.3 scan --root /src --project /src --db /home/scanner/.cache/attackscout-agent
 ```
 
 To read the system packages of the host, mount its root read-only and pass `--sysroot /host`.
@@ -55,7 +55,7 @@ To read the system packages of the host, mount its root read-only and pass `--sy
 ```yaml
 repos:
   - repo: https://github.com/AttackScout/attackscout-agent
-    rev: v0.2.2
+    rev: v0.2.3
     hooks:
       - id: attackscout-agent
 ```
@@ -65,15 +65,15 @@ The hook builds the tool with Go and fails the commit on a `high` or `critical` 
 ## Manual install and verification
 
 ```sh
-curl -LO https://github.com/AttackScout/attackscout-agent/releases/download/v0.2.2/attackscout-agent_0.2.2_linux_amd64.tar.gz
-curl -LO https://github.com/AttackScout/attackscout-agent/releases/download/v0.2.2/checksums.txt
+curl -LO https://github.com/AttackScout/attackscout-agent/releases/download/v0.2.3/attackscout-agent_0.2.3_linux_amd64.tar.gz
+curl -LO https://github.com/AttackScout/attackscout-agent/releases/download/v0.2.3/checksums.txt
 sha256sum --check --ignore-missing checksums.txt          # Linux
 shasum -a 256 --check --ignore-missing checksums.txt      # macOS
-tar -xzf attackscout-agent_0.2.2_linux_amd64.tar.gz
+tar -xzf attackscout-agent_0.2.3_linux_amd64.tar.gz
 sudo install attackscout-agent /usr/local/bin/
 ```
 
-On Windows: `Get-FileHash -Algorithm SHA256 attackscout-agent_0.2.2_windows_amd64.zip` and compare with `checksums.txt`.
+On Windows: `Get-FileHash -Algorithm SHA256 attackscout-agent_0.2.3_windows_amd64.zip` and compare with `checksums.txt`.
 
 On macOS, a binary downloaded with a browser is blocked by Gatekeeper; the script, Homebrew and `curl` are not affected. Otherwise run `xattr -d com.apple.quarantine attackscout-agent`.
 

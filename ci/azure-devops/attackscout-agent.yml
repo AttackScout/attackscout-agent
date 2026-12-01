@@ -16,7 +16,7 @@
 parameters:
   - name: version
     type: string
-    default: "0.2.2"
+    default: "0.2.3"
   - name: path
     type: string
     default: "$(Build.SourcesDirectory)"
