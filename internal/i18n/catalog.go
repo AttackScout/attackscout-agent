@@ -168,7 +168,12 @@ var catalog = map[string][2]string{
 	"report.summary":        {"Summary: %d critical, %d high, %d medium, %d low, %d info", "Bilan : %d critique, %d élevé, %d moyen, %d faible, %d info"},
 	"report.more-deps":      {"... and %d more dependencies (see --json)", "... et %d autres dépendances (voir --json)"},
 	"report.cve.ok":         {"no known CVE", "aucune CVE connue"},
-	"report.cve.notchecked": {"CVEs not checked", "CVE non vérifiées"},
+	"report.cve.notchecked": {"CVEs: run \"attackscout-agent db update\"", "CVE : lancez « attackscout-agent db update »"},
+	"report.found":          {"found in %s (%s)", "trouvé dans %s (%s)"},
+	"report.found.nopath":   {"found: %s", "trouvé : %s"},
+	"detect.file":           {"read from %s", "lu dans %s"},
+	"detect.command":        {"command \"%s\"", "commande « %s »"},
+	"detect.hint":           {"%s", "%s"},
 	"report.cve.count":      {"%d CVE", "%d CVE"},
 	"report.external": {
 		"This scan sees the inside of the server. To see what the Internet sees, run the free external audit:",

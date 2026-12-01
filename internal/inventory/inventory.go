@@ -7,6 +7,7 @@ package inventory
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -66,6 +67,11 @@ type Component struct {
 	Ecosystem string `json:"ecosystem,omitempty"` // OSV ecosystem, empty when OSV has none
 	Package   string `json:"package,omitempty"`   // OSV package name
 	Source    string `json:"source"`
+	// InstallPath is where the component was found on disk (directory of the
+	// file read, CMS root, or binary resolved in PATH); empty if unknown.
+	InstallPath string `json:"install_path,omitempty"`
+	// DetectedBy says how it was found: "file", "command" or "hint".
+	DetectedBy string `json:"detected_by,omitempty"`
 	// Exact: the version was read as is (lockfile, version header, command);
 	// otherwise it was deduced (constraint, configuration hint).
 	Exact bool `json:"exact"`
@@ -152,6 +158,9 @@ func Collect(o Options) Result {
 	}
 	r.Components = append(r.Components, TerraformBinaries(o.Exec)...)
 	r.Components = uniq(r.Components)
+	for i := range r.Components {
+		Locate(&r.Components[i], o.Root)
+	}
 	return r
 }
 
@@ -224,4 +233,41 @@ func readSmall(path string) ([]byte, error) {
 		return nil, os.ErrInvalid
 	}
 	return os.ReadFile(path)
+}
+
+// Locate fills InstallPath and DetectedBy from Source, without overwriting
+// values already set. root is the web root, used as the install path of a CMS.
+func Locate(c *Component, root string) {
+	if c.Source == "" {
+		return
+	}
+	switch {
+	case c.Source == "configuration hint":
+		if c.DetectedBy == "" {
+			c.DetectedBy = "hint"
+		}
+	case filepath.IsAbs(c.Source) || strings.ContainsAny(c.Source, `/\`) && !strings.Contains(c.Source, " "):
+		if c.DetectedBy == "" {
+			c.DetectedBy = "file"
+		}
+		if c.InstallPath == "" {
+			if c.Kind == KindCMS && root != "" {
+				c.InstallPath = root
+			} else {
+				c.InstallPath = filepath.Dir(c.Source)
+			}
+		}
+	default:
+		if c.DetectedBy == "" {
+			c.DetectedBy = "command"
+		}
+		if c.InstallPath == "" {
+			bin := strings.Fields(c.Source)[0]
+			if filepath.IsAbs(bin) {
+				c.InstallPath = bin
+			} else if p, err := exec.LookPath(bin); err == nil {
+				c.InstallPath = p
+			}
+		}
+	}
 }

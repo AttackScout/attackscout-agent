@@ -50,7 +50,7 @@ func TestText(t *testing.T) {
 	}
 	out := b.String()
 	for _, want := range []string{"AttackScout agent 0.1.0", "Network: nothing was sent", "[not applicable", "[not checked", "[pass", "[fail",
-		"hashicorp/aws", "certainty: high", "1 CVE", "CVEs not checked", "fix: Upgrade hashicorp/aws to 5.40.0 or later",
+		"hashicorp/aws", "certainty: high", "1 CVE", "CVEs: run \"attackscout-agent db update\"", "found: read from /srv/infra/.terraform.lock.hcl", "fix: Upgrade hashicorp/aws to 5.40.0 or later",
 		"[CRITICAL] vulnerable-component", "... and 5 more dependencies", "Summary: 1 critical, 0 high, 0 medium, 0 low, 1 info", AuditURL} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)

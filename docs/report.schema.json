@@ -61,6 +61,8 @@
         "ecosystem": {"type": "string"},
         "package": {"type": "string"},
         "source": {"type": "string"},
+        "install_path": {"type": "string"},
+        "detected_by": {"type": "string", "enum": ["file", "command", "hint"]},
         "exact": {"type": "boolean"}
       }
     },

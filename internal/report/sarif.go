@@ -147,6 +147,13 @@ func SARIF(w io.Writer, r scan.Report, version, lang string) error {
 		if f.Component != nil {
 			props["component"] = f.Component.Name
 			props["installed_version"] = f.Component.Version
+			if f.Component.InstallPath != "" {
+				props["install_path"] = f.Component.InstallPath
+			}
+			props["detection_source"] = f.Component.Source
+			if f.Component.DetectedBy != "" {
+				props["detected_by"] = f.Component.DetectedBy
+			}
 		}
 		if rule.Help.Text == "" {
 			rule.Help = sarifText{msg}

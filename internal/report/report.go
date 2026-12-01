@@ -39,6 +39,22 @@ func cveLabel(it scan.Item, lang string) string {
 	return i18n.M("report.cve.count", len(it.Vulns)).Render(lang)
 }
 
+// location is the "found in ... (detected by ...)" line of a component.
+func location(c inventory.Component, lang string) string {
+	if c.Source == "" {
+		return ""
+	}
+	how := c.DetectedBy
+	if how == "" {
+		how = "file"
+	}
+	src := i18n.M("detect."+how, c.Source).Render(lang)
+	if c.InstallPath == "" {
+		return i18n.M("report.found.nopath", src).Render(lang)
+	}
+	return i18n.M("report.found", c.InstallPath, src).Render(lang)
+}
+
 // Text writes the human report. auditLink adds the invitation to the free
 // external audit at the end.
 func Text(w io.Writer, r scan.Report, version, lang string, auditLink bool) error {
@@ -87,6 +103,9 @@ func Text(w io.Writer, r scan.Report, version, lang string, auditLink bool) erro
 			}
 			fmt.Fprintf(&b, "  %-18s %-32s %-14s %-9s %-20s %s\n", it.Kind, it.Name, ver, eco,
 				t("report.kv", t("report.certainty"), t("certainty."+it.Certainty())), cveLabel(it, lang))
+			if loc := location(it.Component, lang); loc != "" {
+				fmt.Fprintf(&b, "      %s\n", loc)
+			}
 		}
 		if hidden > 0 {
 			fmt.Fprintf(&b, "  %s\n", t("report.more-deps", hidden))
@@ -101,6 +120,11 @@ func Text(w io.Writer, r scan.Report, version, lang string, auditLink bool) erro
 		fmt.Fprintf(&b, "  [%s] %s: %s\n", t("sev."+f.Severity.String()), f.ID, f.Title.Render(lang))
 		if f.Path != "" {
 			fmt.Fprintf(&b, "      %s\n", f.Path)
+		}
+		if f.Component != nil {
+			if loc := location(*f.Component, lang); loc != "" {
+				fmt.Fprintf(&b, "      %s\n", loc)
+			}
 		}
 		if f.Certainty != "" {
 			fmt.Fprintf(&b, "      %s\n", t("report.kv", t("report.certainty"), t("certainty."+f.Certainty)))
