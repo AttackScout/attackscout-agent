@@ -17,6 +17,22 @@ import (
 // only (never in JSON or SARIF); --no-audit-link hides it.
 const AuditURL = "https://attackscout.com/en?utm_source=attackscout-agent&utm_medium=cli&utm_campaign=report"
 
+// MonitorURL is the free account that follows a domain from the outside
+// (alerts when its exposure changes), shown after AuditURL, in the report
+// language. --no-audit-link hides it too.
+var MonitorURL = map[string]string{
+	"en": "https://attackscout.com/en/login?inscription&utm_source=attackscout-agent&utm_medium=cli&utm_campaign=monitor",
+	"fr": "https://attackscout.com/fr/connexion?inscription&utm_source=attackscout-agent&utm_medium=cli&utm_campaign=monitor",
+}
+
+// Monitor returns the monitoring link of a language (English by default).
+func Monitor(lang string) string {
+	if u, ok := MonitorURL[lang]; ok {
+		return u
+	}
+	return MonitorURL["en"]
+}
+
 // maxDeps is the number of plain dependencies listed in the text report.
 const maxDeps = 15
 
@@ -177,6 +193,7 @@ func TextWith(w io.Writer, r scan.Report, version, lang string, o TextOptions) e
 	}
 	if auditLink {
 		fmt.Fprintf(&b, "\n%s\n%s\n", t("report.external"), AuditURL)
+		fmt.Fprintf(&b, "%s\n%s\n", t("report.monitor"), Monitor(lang))
 	}
 	_, err := io.WriteString(w, b.String())
 	return err

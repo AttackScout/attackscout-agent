@@ -191,5 +191,6 @@ func writeAffected(w io.Writer, r affectedResult, lang string) {
 		}
 	}
 	fmt.Fprintf(&b, "\n%s\n%s\n", t("report.external"), report.AuditURL)
+	fmt.Fprintf(&b, "%s\n%s\n", t("report.monitor"), report.Monitor(lang))
 	_, _ = io.WriteString(w, b.String())
 }

@@ -135,7 +135,7 @@ This scan sees the inside of the server. To see what the Internet sees, run the 
 https://attackscout.com/en?utm_source=attackscout-agent&utm_medium=cli&utm_campaign=report
 ```
 
-That closing link appears only in the text report; `--no-audit-link` hides it.
+Since 0.2.4 a second link follows: a free account on attackscout.com that follows the domain from the outside and alerts you when its exposure changes. Both closing links appear only in the text report; `--no-audit-link` hides them.
 
 With `--fail-on high`, that same run exits with code `1`.
 
@@ -233,7 +233,7 @@ How this is guaranteed: `nonetwork_test.go` parses every source file and only `i
 **Not active in 0.2.4: this version never sends anything, whatever you answer or set.** The code is ready and tested; it will be switched on in a later release, once the privacy notice that describes it is published on attackscout.com. This section says now what it will do, so that you can decide in advance.
 
 - **One question, once,** at the first interactive run: *Share your results anonymously to enrich the AttackScout database (statistics and studies)? [y/N]*. No answer, Enter, no terminal, or CI: **no**. The answer is saved in your user configuration directory (`attackscout-agent/share.json`).
-- **What a "yes" sends, once per scan,** to `https://attackscout.com/api/agent/usage`: agent version, operating system and architecture, command (`scan`, `affected`), duration, CVE mode, names and versions of runtimes, web servers, CMS, frameworks and Terraform, names and versions of dependencies and system packages **that have a public advisory**, finding and CVE identifiers with their severity and KEV flag, the count per severity, the day, and a random identifier renewed every calendar month.
+- **What a "yes" sends, once per scan,** to `https://attackscout.com/api/v1/agent/partage`: agent version, operating system and architecture, command (`scan`, `affected`), duration, CVE mode, names and versions of runtimes, web servers, CMS, frameworks and Terraform, names and versions of dependencies and system packages **that have a public advisory**, finding and CVE identifiers with their severity and KEV flag, the count per severity, the day, and a random identifier renewed every calendar month.
 - **Never sent:** host name, paths, file names, domain, IP address (the server does not store it), file contents, user names, private package names, or any identifier that lasts more than a month. The server keeps daily totals only, not the summaries.
 - **See it:** `attackscout-agent scan --share-preview` prints the exact summary on stderr and sends nothing.
 - **Turn it off:** `attackscout-agent share off`, `--share off` for one run, `ATTACKSCOUT_SHARE=0`, or `DO_NOT_TRACK=1` (both win over everything else). `attackscout-agent share status` shows the current choice.

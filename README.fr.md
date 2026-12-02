@@ -133,7 +133,7 @@ Cette analyse voit l'intérieur du serveur. Pour voir ce qu'Internet en voit, la
 https://attackscout.com/en?utm_source=attackscout-agent&utm_medium=cli&utm_campaign=report
 ```
 
-Ce lien de fin n'apparaît que dans le rapport texte ; `--no-audit-link` le masque.
+Depuis la 0.2.4, un second lien suit : un compte gratuit sur attackscout.com qui suit le domaine depuis l'extérieur et vous alerte quand son exposition change. Ces deux liens n'apparaissent que dans le rapport texte ; `--no-audit-link` les masque.
 
 Avec `--fail-on high`, la même exécution se termine avec le code `1`.
 
@@ -232,7 +232,7 @@ Comment c'est garanti : `nonetwork_test.go` analyse chaque fichier source et seu
 **Inactif en 0.2.4 : cette version n'envoie jamais rien, quelle que soit la réponse ou le réglage.** Le code est prêt et testé ; il sera activé dans une version ultérieure, une fois publiée sur attackscout.com la politique de confidentialité qui le décrit. Cette section dit dès maintenant ce qu'il fera, pour que vous puissiez décider à l'avance.
 
 - **Une seule question, une seule fois,** au premier lancement interactif : *Partager vos résultats de façon anonyme pour enrichir la base AttackScout (statistiques et études) ? [o/N]*. Sans réponse, Entrée, hors terminal ou en CI : **non**. La réponse est enregistrée dans le répertoire de configuration de l'utilisateur (`attackscout-agent/share.json`).
-- **Ce qu'un « oui » envoie, une fois par analyse,** à `https://attackscout.com/api/agent/usage` : version de l'agent, système et architecture, commande (`scan`, `affected`), durée, mode CVE, noms et versions des environnements d'exécution, serveurs web, CMS, frameworks et Terraform, noms et versions des dépendances et paquets système **qui ont un avis public**, identifiants des constats et des CVE avec leur gravité et le drapeau KEV, le nombre par gravité, le jour, et un identifiant aléatoire renouvelé chaque mois calendaire.
+- **Ce qu'un « oui » envoie, une fois par analyse,** à `https://attackscout.com/api/v1/agent/partage` : version de l'agent, système et architecture, commande (`scan`, `affected`), durée, mode CVE, noms et versions des environnements d'exécution, serveurs web, CMS, frameworks et Terraform, noms et versions des dépendances et paquets système **qui ont un avis public**, identifiants des constats et des CVE avec leur gravité et le drapeau KEV, le nombre par gravité, le jour, et un identifiant aléatoire renouvelé chaque mois calendaire.
 - **Jamais envoyé :** nom d'hôte, chemins, noms de fichiers, domaine, adresse IP (le serveur ne la conserve pas), contenu des fichiers, noms d'utilisateurs, noms de paquets privés, ni aucun identifiant qui dure plus d'un mois. Le serveur ne garde que des totaux par jour, pas les résumés.
 - **Le voir :** `attackscout-agent scan --share-preview` affiche le résumé exact sur stderr et n'envoie rien.
 - **Le couper :** `attackscout-agent share off`, `--share off` pour une exécution, `ATTACKSCOUT_SHARE=0` ou `DO_NOT_TRACK=1` (ces deux variables l'emportent sur tout le reste). `attackscout-agent share status` montre le choix en cours.

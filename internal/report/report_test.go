@@ -56,8 +56,11 @@ func TestText(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
 	}
-	if !strings.HasSuffix(strings.TrimSpace(out), AuditURL) {
-		t.Error("the report must end with the external audit link")
+	if !strings.HasSuffix(strings.TrimSpace(out), MonitorURL["en"]) || !strings.Contains(out, "create an account and add your domain") {
+		t.Error("the report must end with the external audit link, then the monitoring link")
+	}
+	if Monitor("fr") != MonitorURL["fr"] || Monitor("xx") != MonitorURL["en"] {
+		t.Error("monitoring link language")
 	}
 	b.Reset()
 	r := sample()

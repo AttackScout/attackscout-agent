@@ -168,6 +168,7 @@ var catalog = map[string][2]string{
 	"affected.unchecked":     {"Ecosystems not checked: %s", "Écosystèmes non vérifiés : %s"},
 	"affected.where":         {"found in", "trouvé dans"},
 	"affected.kev":           {"EXPLOITED IN THE WILD (CISA KEV since %s): fix it today", "EXPLOITÉE ACTIVEMENT (liste KEV de la CISA depuis le %s) : à corriger aujourd'hui"},
+	"report.monitor":         {"Then follow it for free: create an account and add your domain, you get an alert when what the Internet sees changes:", "Puis suivez-le gratuitement : créez un compte et ajoutez votre domaine, vous êtes alerté quand ce qu'Internet en voit change :"},
 	"report.explain.plain":   {"in plain words", "en clair"},
 	"report.explain.risk":    {"risk", "risque"},
 	"report.explain.action":  {"first step", "première action"},

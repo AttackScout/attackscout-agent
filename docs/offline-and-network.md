@@ -21,7 +21,7 @@ How the decision is taken, from the strongest rule to the weakest:
 4. The saved choice (`attackscout-agent share on|off`, or the answer to the question).
 5. Otherwise, at the first interactive run only (standard input and error are terminals, no CI variable), one question: *Share your results anonymously to enrich the AttackScout database (statistics and studies)? [y/N]*. No answer is **no**. In CI, cron or a pipe: **no**, without asking.
 
-What one summary contains (schema 1, one `POST` to `https://attackscout.com/api/agent/usage` per `scan` or `affected`, 5 second timeout, never retried, never changes the exit code):
+What one summary contains (schema 1, one `POST` to `https://attackscout.com/api/v1/agent/partage` per `scan` or `affected`, 5 second timeout, never retried, never changes the exit code):
 
 | Field | Example | Note |
 |---|---|---|

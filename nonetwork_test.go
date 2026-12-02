@@ -122,12 +122,14 @@ func TestNoHostsInCode(t *testing.T) {
 	allowedHosts := []string{
 		"https://attackscout.com/en?utm_source=attackscout-agent&utm_medium=cli&utm_campaign=report",
 		"https://github.com/AttackScout/attackscout-agent",
+		"https://attackscout.com/en/login?inscription&utm_source=attackscout-agent&utm_medium=cli&utm_campaign=monitor",
+		"https://attackscout.com/fr/connexion?inscription&utm_source=attackscout-agent&utm_medium=cli&utm_campaign=monitor",
 		"https://json.schemastore.org/sarif-2.1.0.json", // SARIF schema identifier, never fetched
 		"https://osv-vulnerabilities.storage.googleapis.com",
 		"https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
 		"https://endoflife.date/api/v1/products",
 		"https://epss.empiricalsecurity.com/epss_scores-current.csv.gz",
-		"https://attackscout.com/api/agent/usage", // anonymous summary, only after a yes
+		"https://attackscout.com/api/v1/agent/partage", // anonymous summary, only after a yes
 	}
 	for p, f := range sources(t) {
 		ast.Inspect(f, func(n ast.Node) bool {

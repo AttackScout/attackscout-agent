@@ -10,6 +10,7 @@
 - `--baseline FILE`: shows only the findings absent from a previous JSON report; `--fail-on` applies to the new findings only.
 - Anonymous sharing of results, **compiled in but not active in this version**: nothing is ever sent. It will be switched on after its privacy notice is published. `share status|on|off`, `--share on|off`, `--share-preview`, `ATTACKSCOUT_SHARE=0` and `DO_NOT_TRACK=1` are already there; what it will send is documented in the README and in `docs/offline-and-network.md`.
 - JSON report: `epss_loaded`, `epss_date`, `baseline_hidden`, `epss_filtered`, and `epss`, `epss_percentile` on vulnerabilities (schema updated).
+- End of the text report (and of `affected`): after the free external audit, a link to follow the domain with a free AttackScout account (`utm_campaign=monitor`); `--no-audit-link` hides both.
 - README: badges, one-line install, terminal capture (`docs/demo.svg`, made by `scripts/demo-svg.py` from real output).
 
 ## 0.2.3 - 2026-12-01

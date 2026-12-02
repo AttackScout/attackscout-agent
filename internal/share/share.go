@@ -44,7 +44,7 @@ import (
 )
 
 // Endpoint receives the summaries.
-const Endpoint = "https://attackscout.com/api/agent/usage"
+const Endpoint = "https://attackscout.com/api/v1/agent/partage"
 
 // Available turns the feature on in this build. It stays false until the
 // privacy notice that describes it is published on attackscout.com: until
