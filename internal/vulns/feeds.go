@@ -116,10 +116,10 @@ func download(ctx context.Context, c *http.Client, u, path string) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// UpdateFeeds downloads the CISA KEV list and the endoflife.date data of
+// UpdateFeeds downloads the CISA KEV list, the FIRST EPSS scores and the endoflife.date data of
 // each product (product key → endoflife.date name) into dir. It is called
 // by "db update" only. pathOf gives the cache file of a product.
-func UpdateFeeds(ctx context.Context, dir, kevURL, eolBase string, c *http.Client, products map[string]string, pathOf func(dir, product string) string) map[string]error {
+func UpdateFeeds(ctx context.Context, dir, kevURL, epssURL, eolBase string, c *http.Client, products map[string]string, pathOf func(dir, product string) string) map[string]error {
 	out := map[string]error{}
 	err := download(ctx, c, kevURL, KEVPath(dir))
 	if err == nil {
@@ -129,6 +129,17 @@ func UpdateFeeds(ctx context.Context, dir, kevURL, eolBase string, c *http.Clien
 		}
 	}
 	out["CISA KEV"] = err
+	if epssURL != "" {
+		err = download(ctx, c, epssURL, EPSSPath(dir))
+		if err == nil {
+			var f *os.File
+			if f, err = os.Open(EPSSPath(dir)); err == nil {
+				_, err = ReadEPSS(f, map[string]bool{})
+				_ = f.Close()
+			}
+		}
+		out["FIRST EPSS"] = err
+	}
 	for product, slug := range products {
 		u := strings.TrimSuffix(eolBase, "/") + "/" + url.PathEscape(slug) + "/"
 		out["endoflife.date "+product] = download(ctx, c, u, pathOf(dir, product))

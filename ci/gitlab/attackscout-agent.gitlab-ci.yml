@@ -3,7 +3,7 @@
 # Include it from your .gitlab-ci.yml:
 #
 #   include:
-#     - remote: https://raw.githubusercontent.com/AttackScout/attackscout-agent/v0.2.3/ci/gitlab/attackscout-agent.gitlab-ci.yml
+#     - remote: https://raw.githubusercontent.com/AttackScout/attackscout-agent/v0.2.4/ci/gitlab/attackscout-agent.gitlab-ci.yml
 #
 #   attackscout-agent:
 #     variables:
@@ -15,7 +15,7 @@
 # "db update" step downloads the OSV, CISA KEV and endoflife.date data.
 
 variables:
-  ATTACKSCOUT_VERSION: "0.2.3"
+  ATTACKSCOUT_VERSION: "0.2.4"
   ATTACKSCOUT_PATH: "."
   ATTACKSCOUT_FAIL_ON: "high"
   ATTACKSCOUT_ARGS: ""

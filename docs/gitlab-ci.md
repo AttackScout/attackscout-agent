@@ -7,7 +7,7 @@
 ```yaml
 # .gitlab-ci.yml
 include:
-  - remote: https://raw.githubusercontent.com/AttackScout/attackscout-agent/v0.2.3/ci/gitlab/attackscout-agent.gitlab-ci.yml
+  - remote: https://raw.githubusercontent.com/AttackScout/attackscout-agent/v0.2.4/ci/gitlab/attackscout-agent.gitlab-ci.yml
 
 attackscout-agent:
   variables:
@@ -20,7 +20,7 @@ Run it on a schedule too (CI/CD > Schedules): new CVEs are published every day, 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ATTACKSCOUT_VERSION` | `0.2.3` | Image tag |
+| `ATTACKSCOUT_VERSION` | `0.2.4` | Image tag |
 | `ATTACKSCOUT_PATH` | `.` | Directory scanned as web root and project |
 | `ATTACKSCOUT_FAIL_ON` | `high` | `critical`, `high`, `medium`, `low`, `info` or `none` |
 | `ATTACKSCOUT_ARGS` | | Extra `scan` arguments |
@@ -41,8 +41,8 @@ On a shell runner, download the release archive and run the same commands:
 ```yaml
 attackscout-agent:
   script:
-    - curl -fsSLO https://github.com/AttackScout/attackscout-agent/releases/download/v0.2.3/attackscout-agent_0.2.3_linux_amd64.tar.gz
-    - tar -xzf attackscout-agent_0.2.3_linux_amd64.tar.gz
+    - curl -fsSLO https://github.com/AttackScout/attackscout-agent/releases/download/v0.2.4/attackscout-agent_0.2.4_linux_amd64.tar.gz
+    - tar -xzf attackscout-agent_0.2.4_linux_amd64.tar.gz
     - ./attackscout-agent db update
     - ./attackscout-agent scan --root . --project . --fail-on high --no-audit-link
 ```

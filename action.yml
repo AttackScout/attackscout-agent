@@ -7,7 +7,7 @@ branding:
 
 inputs:
   version:
-    description: attackscout-agent version to install (for example 0.2.3), or "latest".
+    description: attackscout-agent version to install (for example 0.2.4), or "latest".
     default: latest
   path:
     description: Directory to scan, used as the web root (--root) and as a project with lockfiles (--project).

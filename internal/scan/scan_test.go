@@ -563,3 +563,36 @@ func TestHelpersScan(t *testing.T) {
 		t.Error(d)
 	}
 }
+
+func TestSortEPSSAndFilter(t *testing.T) {
+	a := &vulns.Vuln{ID: "CVE-A", EPSS: 0.1, Score: 9}
+	b := &vulns.Vuln{ID: "CVE-B", EPSS: 0.9, Score: 5}
+	c := &vulns.Vuln{ID: "CVE-C", KEV: true, EPSS: 0.01}
+	d := &vulns.Vuln{ID: "CVE-D", EPSS: 0.1, Score: 9.8}
+	fs := []Finding{{ID: "x", Severity: High, Vuln: a}, {ID: "x", Severity: High, Vuln: b}, {ID: "x", Severity: High, Vuln: c},
+		{ID: "x", Severity: High, Vuln: d}, {ID: "y", Severity: Critical}}
+	Sort(fs)
+	var got []string
+	for _, f := range fs {
+		if f.Vuln != nil {
+			got = append(got, f.Vuln.ID)
+		} else {
+			got = append(got, f.ID)
+		}
+	}
+	if strings.Join(got, ",") != "y,CVE-C,CVE-B,CVE-D,CVE-A" {
+		t.Fatal(got)
+	}
+	kept, n := FilterEPSS(fs, 0.5)
+	if n != 2 || len(kept) != 3 {
+		t.Fatalf("%d %d", n, len(kept))
+	}
+	items := []Item{{Vulns: []vulns.Vuln{{ID: "GHSA-1", Aliases: []string{"CVE-A"}}}}}
+	if w := wantedCVEs(items); !w["CVE-A"] {
+		t.Fatal(w)
+	}
+	ApplyEPSS(fs, items, vulns.EPSS{Scores: map[string]vulns.EPSSScore{"CVE-A": {Score: 0.3, Percentile: 0.8}}})
+	if items[0].Vulns[0].EPSS != 0.3 {
+		t.Fatal("item EPSS")
+	}
+}

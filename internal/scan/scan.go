@@ -104,6 +104,12 @@ type Report struct {
 	ReadErrors []string  `json:"read_errors,omitempty"`
 	KEVLoaded  bool      `json:"kev_loaded"`
 	Exploited  int       `json:"known_exploited"`
+	EPSSLoaded bool      `json:"epss_loaded"`
+	EPSSDate   string    `json:"epss_date,omitempty"`
+	// BaselineHidden: findings hidden because they are in the --baseline report.
+	BaselineHidden int `json:"baseline_hidden,omitempty"`
+	// EPSSFiltered: CVE findings hidden by --min-epss.
+	EPSSFiltered int `json:"epss_filtered,omitempty"`
 }
 
 // Options selects what to scan. Empty fields are skipped.
@@ -124,6 +130,8 @@ type Options struct {
 	GOOS string
 	// KEV is the CISA list of exploited vulnerabilities; nil when absent.
 	KEV vulns.KEV
+	// EPSS loads the EPSS scores of the given CVEs; nil means not loaded.
+	EPSS func(wanted map[string]bool) (vulns.EPSS, bool)
 	// SysRoot is where the system package databases are read ("/").
 	SysRoot string
 	// Progress, when set, is told each step (see inventory.Options.Progress;
@@ -181,6 +189,12 @@ func Run(ctx context.Context, o Options) Report {
 	rep.Items, rep.Unchecked, rep.CVEMode = items, unchecked, mode
 	rep.KEVLoaded = o.KEV != nil
 	rep.Exploited = ApplyKEV(vfs, items, o.KEV)
+	if o.EPSS != nil && len(vfs) > 0 {
+		if e, ok := o.EPSS(wantedCVEs(items)); ok {
+			rep.EPSSLoaded, rep.EPSSDate = true, e.Date
+			ApplyEPSS(vfs, items, e)
+		}
+	}
 	add("vulnerabilities", vfs, st, note)
 
 	// 3. Sensitive files, permissions, wp-config
@@ -219,11 +233,25 @@ func Run(ctx context.Context, o Options) Report {
 	return rep
 }
 
-// Sort orders findings by severity (worst first), then by ID and path.
+// Sort orders findings by severity (worst first), then, for CVEs, exploited
+// in the wild (CISA KEV) first, then by EPSS and CVSS score, then by ID and
+// path.
 func Sort(fs []Finding) {
 	sort.SliceStable(fs, func(i, j int) bool {
 		if fs[i].Severity != fs[j].Severity {
 			return fs[i].Severity > fs[j].Severity
+		}
+		vi, vj := fs[i].Vuln, fs[j].Vuln
+		if vi != nil && vj != nil {
+			if vi.KEV != vj.KEV {
+				return vi.KEV
+			}
+			if vi.EPSS != vj.EPSS {
+				return vi.EPSS > vj.EPSS
+			}
+			if vi.Score != vj.Score {
+				return vi.Score > vj.Score
+			}
 		}
 		if fs[i].ID != fs[j].ID {
 			return fs[i].ID < fs[j].ID

@@ -204,3 +204,49 @@ func ApplyKEV(fs []Finding, items []Item, kev vulns.KEV) int {
 	}
 	return n
 }
+
+// wantedCVEs lists the CVE identifiers of the vulnerabilities found.
+func wantedCVEs(items []Item) map[string]bool {
+	out := map[string]bool{}
+	for _, it := range items {
+		for _, v := range it.Vulns {
+			out[v.CVE()] = true
+		}
+	}
+	return out
+}
+
+// ApplyEPSS copies the EPSS score of each vulnerability.
+func ApplyEPSS(fs []Finding, items []Item, e vulns.EPSS) {
+	set := func(v *vulns.Vuln) {
+		if s, ok := e.Scores[v.CVE()]; ok {
+			v.EPSS, v.EPSSPercentile = s.Score, s.Percentile
+		}
+	}
+	for i := range fs {
+		if fs[i].Vuln != nil {
+			set(fs[i].Vuln)
+		}
+	}
+	for i := range items {
+		for j := range items[i].Vulns {
+			set(&items[i].Vulns[j])
+		}
+	}
+}
+
+// FilterEPSS drops the CVE findings whose EPSS score is below min, except
+// those exploited in the wild (CISA KEV) and those without a score. It
+// returns how many were dropped.
+func FilterEPSS(fs []Finding, min float64) ([]Finding, int) {
+	out := fs[:0:0]
+	n := 0
+	for _, f := range fs {
+		if f.Vuln != nil && !f.Vuln.KEV && f.Vuln.EPSS > 0 && f.Vuln.EPSS < min {
+			n++
+			continue
+		}
+		out = append(out, f)
+	}
+	return out, n
+}

@@ -4,108 +4,413 @@
   "title": "attackscout-agent JSON report",
   "description": "Output of \"attackscout-agent scan --format json\". New optional fields may be added in a minor version; existing fields are not removed or renamed.",
   "type": "object",
-  "required": ["tool", "version", "lang", "generated", "network_used", "cve_mode", "eol_data_date", "checks", "components", "findings", "summary", "kev_loaded", "known_exploited"],
+  "required": [
+    "tool",
+    "version",
+    "lang",
+    "generated",
+    "network_used",
+    "cve_mode",
+    "eol_data_date",
+    "checks",
+    "components",
+    "findings",
+    "summary",
+    "kev_loaded",
+    "known_exploited"
+  ],
   "properties": {
-    "tool": {"const": "attackscout-agent"},
-    "version": {"type": "string", "minLength": 1},
-    "lang": {"enum": ["en", "fr"]},
-    "generated": {"type": "string", "format": "date-time"},
-    "network_used": {"type": "boolean", "description": "true only with --online"},
-    "cve_mode": {"enum": ["offline", "online", "none"]},
-    "eol_data_date": {"type": "string"},
-    "root": {"type": "string"},
-    "nginx": {"type": "string"},
-    "apache": {"type": "string"},
-    "checks": {"type": "array", "items": {"$ref": "#/$defs/check"}},
-    "components": {"type": "array", "items": {"$ref": "#/$defs/component"}},
-    "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
+    "tool": {
+      "const": "attackscout-agent"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "lang": {
+      "enum": [
+        "en",
+        "fr"
+      ]
+    },
+    "generated": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "network_used": {
+      "type": "boolean",
+      "description": "true only with --online"
+    },
+    "cve_mode": {
+      "enum": [
+        "offline",
+        "online",
+        "none"
+      ]
+    },
+    "eol_data_date": {
+      "type": "string"
+    },
+    "root": {
+      "type": "string"
+    },
+    "nginx": {
+      "type": "string"
+    },
+    "apache": {
+      "type": "string"
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/check"
+      }
+    },
+    "components": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/component"
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/finding"
+      }
+    },
     "summary": {
       "type": "object",
-      "required": ["critical", "high", "medium", "low", "info"],
+      "required": [
+        "critical",
+        "high",
+        "medium",
+        "low",
+        "info"
+      ],
       "properties": {
-        "critical": {"type": "integer", "minimum": 0},
-        "high": {"type": "integer", "minimum": 0},
-        "medium": {"type": "integer", "minimum": 0},
-        "low": {"type": "integer", "minimum": 0},
-        "info": {"type": "integer", "minimum": 0}
+        "critical": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "high": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "medium": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "low": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "info": {
+          "type": "integer",
+          "minimum": 0
+        }
       },
       "additionalProperties": false
     },
-    "cve_unchecked_ecosystems": {"type": "array", "items": {"type": "string"}},
-    "read_errors": {"type": "array", "items": {"type": "string"}},
-    "kev_loaded": {"type": "boolean"},
-    "known_exploited": {"type": "integer", "minimum": 0}
+    "cve_unchecked_ecosystems": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "read_errors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "kev_loaded": {
+      "type": "boolean"
+    },
+    "known_exploited": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "epss_loaded": {
+      "type": "boolean",
+      "description": "The FIRST EPSS scores were found (downloaded by db update)."
+    },
+    "epss_date": {
+      "type": "string",
+      "description": "Date of the EPSS model used."
+    },
+    "baseline_hidden": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Findings hidden because they are in the --baseline report."
+    },
+    "epss_filtered": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "CVE findings hidden by --min-epss."
+    }
   },
   "additionalProperties": false,
   "$defs": {
-    "severity": {"enum": ["info", "low", "medium", "high", "critical"]},
+    "severity": {
+      "enum": [
+        "info",
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ]
+    },
     "check": {
       "type": "object",
-      "required": ["id", "name", "status"],
+      "required": [
+        "id",
+        "name",
+        "status"
+      ],
       "properties": {
-        "id": {"enum": ["end-of-life", "vulnerabilities", "sensitive-files", "phpinfo", "permissions", "wp-config", "web-server", "certificates"]},
-        "name": {"type": "string", "minLength": 1},
-        "status": {"enum": ["pass", "fail", "not_applicable", "not_checked"]},
-        "note": {"type": "string"}
+        "id": {
+          "enum": [
+            "end-of-life",
+            "vulnerabilities",
+            "sensitive-files",
+            "phpinfo",
+            "permissions",
+            "wp-config",
+            "web-server",
+            "certificates"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "enum": [
+            "pass",
+            "fail",
+            "not_applicable",
+            "not_checked"
+          ]
+        },
+        "note": {
+          "type": "string"
+        }
       },
       "additionalProperties": false
     },
     "inventoryItem": {
       "type": "object",
-      "required": ["kind", "name", "version", "source", "exact"],
+      "required": [
+        "kind",
+        "name",
+        "version",
+        "source",
+        "exact"
+      ],
       "properties": {
-        "kind": {"type": "string", "minLength": 1},
-        "product": {"type": "string"},
-        "name": {"type": "string", "minLength": 1},
-        "version": {"type": "string"},
-        "ecosystem": {"type": "string"},
-        "package": {"type": "string"},
-        "source": {"type": "string"},
-        "install_path": {"type": "string"},
-        "detected_by": {"type": "string", "enum": ["file", "command", "hint"]},
-        "exact": {"type": "boolean"}
+        "kind": {
+          "type": "string",
+          "minLength": 1
+        },
+        "product": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string"
+        },
+        "ecosystem": {
+          "type": "string"
+        },
+        "package": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "install_path": {
+          "type": "string"
+        },
+        "detected_by": {
+          "type": "string",
+          "enum": [
+            "file",
+            "command",
+            "hint"
+          ]
+        },
+        "exact": {
+          "type": "boolean"
+        }
       }
     },
     "component": {
-      "allOf": [{"$ref": "#/$defs/inventoryItem"}],
-      "required": ["certainty", "cve_status"],
+      "allOf": [
+        {
+          "$ref": "#/$defs/inventoryItem"
+        }
+      ],
+      "required": [
+        "certainty",
+        "cve_status"
+      ],
       "properties": {
-        "certainty": {"enum": ["high", "medium", "low"]},
-        "cve_status": {"enum": ["checked", "not_checked"]},
-        "vulnerabilities": {"type": "array", "items": {"$ref": "#/$defs/vulnerability"}}
+        "certainty": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "cve_status": {
+          "enum": [
+            "checked",
+            "not_checked"
+          ]
+        },
+        "vulnerabilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/vulnerability"
+          }
+        }
       }
     },
     "vulnerability": {
       "type": "object",
-      "required": ["id", "severity", "url", "known_exploited"],
+      "required": [
+        "id",
+        "severity",
+        "url",
+        "known_exploited"
+      ],
       "properties": {
-        "id": {"type": "string", "minLength": 1},
-        "aliases": {"type": "array", "items": {"type": "string"}},
-        "summary": {"type": "string"},
-        "cvss_score": {"type": "number", "minimum": 0, "maximum": 10},
-        "cvss_vector": {"type": "string"},
-        "severity": {"enum": ["low", "medium", "high", "critical"]},
-        "fixed": {"type": "string"},
-        "url": {"type": "string", "format": "uri"},
-        "known_exploited": {"type": "boolean"},
-        "kev_date_added": {"type": "string"},
-        "known_ransomware_use": {"type": "boolean"}
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "summary": {
+          "type": "string"
+        },
+        "cvss_score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "cvss_vector": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ]
+        },
+        "fixed": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "known_exploited": {
+          "type": "boolean"
+        },
+        "kev_date_added": {
+          "type": "string"
+        },
+        "known_ransomware_use": {
+          "type": "boolean"
+        },
+        "epss": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "FIRST EPSS: probability of exploitation in the next 30 days."
+        },
+        "epss_percentile": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
       },
       "additionalProperties": false
     },
     "finding": {
       "type": "object",
-      "required": ["id", "check", "severity", "message"],
+      "required": [
+        "id",
+        "check",
+        "severity",
+        "message"
+      ],
       "properties": {
-        "id": {"type": "string", "minLength": 1},
-        "check": {"type": "string", "minLength": 1},
-        "severity": {"$ref": "#/$defs/severity"},
-        "message": {"type": "string", "minLength": 1},
-        "fix": {"type": "string"},
-        "path": {"type": "string"},
-        "certainty": {"type": "string"},
-        "component": {"$ref": "#/$defs/inventoryItem"},
-        "vulnerability": {"$ref": "#/$defs/vulnerability"}
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "check": {
+          "type": "string",
+          "minLength": 1
+        },
+        "severity": {
+          "$ref": "#/$defs/severity"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fix": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "certainty": {
+          "type": "string"
+        },
+        "component": {
+          "$ref": "#/$defs/inventoryItem"
+        },
+        "vulnerability": {
+          "$ref": "#/$defs/vulnerability"
+        },
+        "explain": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "plain",
+            "risk",
+            "action"
+          ],
+          "description": "Plain-language explanation, for someone who is not a security specialist.",
+          "properties": {
+            "plain": {
+              "type": "string"
+            },
+            "risk": {
+              "type": "string"
+            },
+            "action": {
+              "type": "string"
+            },
+            "guide": {
+              "type": "string",
+              "format": "uri"
+            }
+          }
+        }
       },
       "additionalProperties": false
     }

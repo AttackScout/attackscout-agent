@@ -20,6 +20,7 @@ import (
 	"github.com/attackscout/attackscout-agent/internal/inventory"
 	"github.com/attackscout/attackscout-agent/internal/report"
 	"github.com/attackscout/attackscout-agent/internal/scan"
+	"github.com/attackscout/attackscout-agent/internal/share"
 	"github.com/attackscout/attackscout-agent/internal/vulns"
 )
 
@@ -52,6 +53,7 @@ var (
 	osvAPI      = vulns.DefaultAPI
 	archiveHost = vulns.DefaultArchiveHost
 	kevURL      = vulns.DefaultKEVURL
+	epssURL     = vulns.DefaultEPSSURL
 	eolBase     = vulns.DefaultEOLBase
 )
 
@@ -66,10 +68,18 @@ type env struct {
 	roots   []string
 	phpDirs []string
 	sysroot string
+	// anonymous sharing (see internal/share)
+	getenv      share.Env
+	stdin       io.Reader
+	interactive bool
+	store       share.Store
+	send        func(share.Payload) error
 }
 
 func defaultEnv() env {
-	e := env{exec: inventory.LocalExec, now: time.Now, goos: runtime.GOOS, getwd: os.Getwd}
+	e := env{exec: inventory.LocalExec, now: time.Now, goos: runtime.GOOS, getwd: os.Getwd,
+		getenv: os.Getenv, stdin: os.Stdin, store: share.DefaultStore(), send: sendShare}
+	e.interactive = share.IsTerminal(os.Stdin) && share.IsTerminal(os.Stderr) && !share.IsCI(os.Getenv)
 	if e.goos == "windows" {
 		e.nginx = []string{`C:\nginx\conf`}
 		e.apache = []string{`C:\Apache24\conf`}
@@ -88,7 +98,9 @@ const usage = `attackscout-agent checks a website from inside its server. Read o
 
 Usage:
   attackscout-agent scan [flags]       scan the server
-  attackscout-agent db update [flags]  download the OSV databases (network)
+  attackscout-agent affected CVE-ID    tell whether this server is affected by one CVE
+  attackscout-agent db update [flags]  download the OSV, CISA KEV, EPSS and end-of-life data (network)
+  attackscout-agent share status|on|off  anonymous sharing of results (off by default)
   attackscout-agent version            print the version
   attackscout-agent help               print this help
 
@@ -106,6 +118,11 @@ Scan flags:
   --sysroot DIR    where to read the dpkg, rpm and apk databases (default: /)
   --lang LANG      en (default) or fr
   --online         query api.osv.dev (sends package names, versions and ecosystems only)
+  --explain        explain each finding in plain words (risk, first step, guide)
+  --baseline FILE  show only the findings absent from FILE, a previous JSON report
+  --min-epss P     hide CVEs whose EPSS score is below P (0 to 1); exploited ones stay
+  --share on|off   share an anonymous summary of this run (default: your saved choice, else off)
+  --share-preview  print on stderr the anonymous summary that would be shared, send nothing
   --db DIR         database directory (default: user cache)
   --quiet          print nothing on stderr except errors
   --verbose        also print every file read on stderr
@@ -115,17 +132,28 @@ db update flags (downloads OSV archives, the CISA KEV list and endoflife.date da
   --ecosystems L   comma-separated OSV ecosystems (default: npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven
                    and the ecosystem of this system: Debian, Ubuntu, Alpine, Red Hat...)
 
+Anonymous sharing (off unless you say yes; DO_NOT_TRACK=1 or ATTACKSCOUT_SHARE=0
+turn it off for good): agent version, OS, architecture, command, duration, names
+and versions of runtimes, servers and CMS, finding and CVE identifiers with their
+severity. Never a host name, path, domain, IP address or file content.
+
 Exit codes:
   0  success
-  1  scan: a finding reached --fail-on; db update: a source could not be downloaded
+  1  scan: a finding reached --fail-on; affected: the server is affected;
+     db update: a source could not be downloaded
   2  usage error (command, flag, format, severity, language), or the report
      could not be written
+  3  affected: could not tell (CVE databases missing)
 
 Examples:
   attackscout-agent db update
   attackscout-agent scan
   attackscout-agent scan --root /var/www/html --fail-on high
   attackscout-agent scan --project . --format sarif --output attackscout.sarif
+  attackscout-agent scan --explain --lang fr
+  attackscout-agent affected CVE-2024-4577
+  attackscout-agent scan --format json --output base.json   # then, later:
+  attackscout-agent scan --baseline base.json --fail-on high
 `
 
 // Run executes the command line and returns the exit code.
@@ -141,6 +169,10 @@ func run(args []string, stdout, stderr io.Writer, e env) int {
 	switch args[0] {
 	case "scan":
 		return runScan(args[1:], stdout, stderr, e)
+	case "affected":
+		return runAffected(args[1:], stdout, stderr, e)
+	case "share":
+		return runShare(args[1:], stdout, stderr, e)
 	case "db":
 		if len(args) > 1 && args[1] == "update" {
 			return runDBUpdate(args[2:], stdout, stderr, e)
@@ -201,6 +233,11 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	db := fs.String("db", "", "")
 	quiet := fs.Bool("quiet", false, "")
 	verbose := fs.Bool("verbose", false, "")
+	explainF := fs.Bool("explain", false, "")
+	baseline := fs.String("baseline", "", "")
+	minEPSS := fs.Float64("min-epss", 0, "")
+	shareFlag := fs.String("share", "", "")
+	sharePreview := fs.Bool("share-preview", false, "")
 	fs.Var(&projects, "project", "")
 	fs.Var(&certs, "cert", "")
 	fs.Usage = func() {}
@@ -226,6 +263,23 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 		_, _ = fmt.Fprintf(stderr, "unknown language %q (en, fr)\n", *lang)
 		return ExitUsage
 	}
+	shareMode, err := share.ParseFlag(*shareFlag)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return ExitUsage
+	}
+	if *minEPSS < 0 || *minEPSS > 1 {
+		_, _ = fmt.Fprintln(stderr, "--min-epss takes a probability between 0 and 1 (for example 0.1)")
+		return ExitUsage
+	}
+	var base report.Baseline
+	if *baseline != "" {
+		if base, err = report.LoadBaseline(*baseline); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return ExitUsage
+		}
+	}
+	start := e.now()
 	if *nginx == "" {
 		*nginx = firstDir(e.nginx)
 	}
@@ -245,7 +299,8 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	}
 	o := scan.Options{Root: *root, Projects: projects, Nginx: *nginx, Apache: *apache, Certs: certs,
 		Now: e.now(), Exec: e.exec, PHPHintDirs: e.phpDirs, Matcher: m, GOOS: e.goos,
-		EOL: eol.Load(dbDir), KEV: vulns.LoadKEV(dbDir), SysRoot: *sysroot}
+		EOL: eol.Load(dbDir), KEV: vulns.LoadKEV(dbDir), SysRoot: *sysroot,
+		EPSS: func(w map[string]bool) (vulns.EPSS, bool) { return vulns.LoadEPSS(dbDir, w) }}
 	if *quiet && *verbose {
 		_, _ = fmt.Fprintln(stderr, "--quiet and --verbose cannot be used together")
 		return ExitUsage
@@ -254,6 +309,17 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	o.Progress = prog.step
 	rep := scan.Run(context.Background(), o)
 	prog.summary(len(rep.Items))
+	if *minEPSS > 0 {
+		if rep.EPSSLoaded {
+			rep.Findings, rep.EPSSFiltered = scan.FilterEPSS(rep.Findings, *minEPSS)
+		} else if !*quiet {
+			_, _ = fmt.Fprintln(stderr, "--min-epss ignored: EPSS scores not downloaded (run \"attackscout-agent db update\")")
+		}
+	}
+	if base != nil {
+		rep.Findings, rep.BaselineHidden = base.Filter(rep.Findings)
+	}
+	defer shareRun(rep, "scan", e.now().Sub(start), shareMode, *sharePreview, *lang, *quiet, stderr, e)
 	out := stdout
 	if *output != "" {
 		f, ferr := os.Create(*output)
@@ -270,7 +336,7 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	case "sarif":
 		err = report.SARIF(out, rep, version(), *lang)
 	default:
-		err = report.Text(out, rep, version(), *lang, !*noAudit)
+		err = report.TextWith(out, rep, version(), *lang, report.TextOptions{AuditLink: !*noAudit, Explain: *explainF})
 	}
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
@@ -319,7 +385,7 @@ func runDBUpdate(args []string, stdout, stderr io.Writer, e env) int {
 		}
 	}
 	res := vulns.Update(context.Background(), dir, archiveHost, vulns.NewHTTPClient(), list)
-	for k, v := range vulns.UpdateFeeds(context.Background(), dir, kevURL, eolBase, vulns.NewHTTPClient(), eol.Slugs, eol.CachePath) {
+	for k, v := range vulns.UpdateFeeds(context.Background(), dir, kevURL, epssURL, eolBase, vulns.NewHTTPClient(), eol.Slugs, eol.CachePath) {
 		res[k] = v
 	}
 	keys := make([]string, 0, len(res))

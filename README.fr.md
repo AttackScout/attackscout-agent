@@ -1,12 +1,25 @@
 # attackscout-agent : vérifier la sécurité d'un site web depuis le serveur (audit de sécurité auto-hébergé en ligne de commande)
 
+[![CI](https://github.com/AttackScout/attackscout-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/AttackScout/attackscout-agent/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/AttackScout/attackscout-agent)](https://github.com/AttackScout/attackscout-agent/releases)
+[![Go Reference](https://pkg.go.dev/badge/github.com/attackscout/attackscout-agent.svg)](https://pkg.go.dev/github.com/attackscout/attackscout-agent)
+[![Licence : MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+
 [English](README.md) | [Documentation (en anglais)](docs/index.md)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/install.sh | sh && attackscout-agent db update && attackscout-agent scan --explain --lang fr
+```
+
+![attackscout-agent scan --explain sur un site WordPress de test](docs/demo.svg)
 
 **attackscout-agent est un outil libre et gratuit d'audit de sécurité en ligne de commande, auto-hébergé.** Lancez-le sur un serveur Linux, macOS ou Windows pour vérifier un site depuis l'intérieur : logiciels en fin de vie, CVE connues dans les fichiers de verrouillage, fichiers exposés dans la racine web, droits des fichiers, en-têtes de sécurité nginx / Apache / IIS, `wp-config.php` et fichiers de certificats TLS.
 
 - **Lecture seule.** Il ne modifie, ne supprime et ne corrige aucun fichier.
 - **Rien n'est envoyé par défaut.** Ni télémétrie, ni vérification de mise à jour. Deux options explicites utilisent le réseau (`db update`, `--online`), décrites dans [Réseau : ce qui sort de la machine](#réseau--ce-qui-sort-de-la-machine).
 - **Un seul binaire statique**, écrit en Go. Pas d'agent, pas de compte, pas de service à installer.
+- **Expliqué pour tous.** `--explain` ajoute sous chaque constat ce qui pèche en mots simples, le risque pour l'activité, la première action et un guide : pour le développeur, et pour le dirigeant devenu responsable de la sécurité du jour au lendemain.
+- **Priorisé.** Les CVE exploitées activement (liste KEV de la CISA) d'abord, puis par probabilité d'exploitation [EPSS](https://www.first.org/epss/) et score CVSS. `affected CVE-...` répond en une commande à « ce serveur est-il touché par la CVE du jour ? » ; `--baseline` n'affiche que ce qui est nouveau depuis la dernière analyse.
 
 Il complète [AttackScout](https://attackscout.com/fr?utm_source=attackscout-agent&utm_medium=readme&utm_campaign=readme), qui audite ce qu'Internet voit d'un domaine. Cet outil est à part et gratuit ; il ne fait pas partie du service AttackScout.
 
@@ -42,13 +55,13 @@ Paquets :
 |---|---|
 | Homebrew (macOS, Linux) | `brew install --cask attackscout/tap/attackscout-agent` |
 | Scoop (Windows) | `scoop bucket add attackscout https://github.com/AttackScout/scoop-bucket` puis `scoop install attackscout-agent` |
-| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.2.3_amd64.deb` (joint à la version) |
-| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.2.3-1.x86_64.rpm` (joint à la version) |
-| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.2.3_x86_64.apk` (joint à la version) |
+| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.2.4_amd64.deb` (joint à la version) |
+| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.2.4-1.x86_64.rpm` (joint à la version) |
+| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.2.4_x86_64.apk` (joint à la version) |
 | Go 1.26+ | `go install github.com/attackscout/attackscout-agent@latest` |
-| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.2.3` |
+| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.2.4` |
 | winget (Windows) | Bientôt : le paquet n'est pas encore accepté dans `microsoft/winget-pkgs`. En attendant, utilisez le script ou Scoop. |
-| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.2.3`, crochet `attackscout-agent` |
+| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.2.4`, crochet `attackscout-agent` |
 
 Des archives pour Linux, macOS et Windows (amd64 et arm64) et `checksums.txt` sont jointes à chaque [version GitHub](https://github.com/AttackScout/attackscout-agent/releases). Vérifiez l'installation avec `attackscout-agent version`. Détails, installation manuelle et vérification des sommes (en anglais) : [install](docs/install.md).
 
@@ -65,15 +78,25 @@ attackscout-agent scan --root /var/www/site --nginx /etc/nginx --cert /etc/ssl/s
 attackscout-agent scan --root /var/www/site --format json --output rapport.json
 attackscout-agent scan --root /var/www/site --format sarif --output rapport.sarif
 
-# télécharger les données OSV, KEV de la CISA et endoflife.date (réseau), puis analyser hors ligne
+# télécharger les données OSV, KEV de la CISA, EPSS et endoflife.date (réseau), puis analyser hors ligne
 attackscout-agent db update
 attackscout-agent scan --root /var/www/site --project /srv/app
+
+# chaque constat expliqué en mots simples (risque, première action, guide)
+attackscout-agent scan --explain --lang fr
+
+# ce serveur est-il concerné par une CVE ? (code 1 si oui, 0 si non, 3 si impossible à dire)
+attackscout-agent affected CVE-2024-4577 --lang fr
+
+# seulement ce qui est nouveau depuis un rapport de référence, seulement les CVE probablement exploitées
+attackscout-agent scan --format json --output reference.json
+attackscout-agent scan --baseline reference.json --min-epss 0.1 --fail-on high
 ```
 
 La sortie ci-dessous est réelle : elle vient de l'outil lancé sur le faux site WordPress et la configuration nginx du dossier `testdata/` de ce dépôt, sur une machine Windows (d'où la ligne « non applicable » pour les droits ; sous Linux ils sont contrôlés). Elle est abrégée : la liste des constats est coupée là où c'est indiqué.
 
 ```text
-AttackScout agent 0.2.3 - analyse locale, en lecture seule
+AttackScout agent 0.2.4 - analyse locale, en lecture seule
 Réseau : rien n'a été envoyé
 root: wordpress
 nginx: nginx
@@ -148,11 +171,17 @@ Il lit les **fichiers** de certificats sur le disque. Il n'ouvre aucune connexio
 | `--sysroot DIR` | Où lire les bases dpkg, rpm et apk. Par défaut `/` |
 | `--lang en\|fr` | Langue du rapport. Par défaut `en` |
 | `--online` | Cherche les CVE avec api.osv.dev au lieu de la base locale |
-| `--db DIR` | Répertoire des bases (OSV, KEV de la CISA, endoflife.date). Par défaut : cache utilisateur + `attackscout-agent` |
+| `--db DIR` | Répertoire des bases (OSV, KEV de la CISA, EPSS, endoflife.date). Par défaut : cache utilisateur + `attackscout-agent` |
+| `--explain` | Sous chaque constat : ce qui pèche en mots simples, le risque, la première action et qui prévenir, et un guide. Toujours présent en JSON (`explain`) |
+| `--baseline FILE` | N'affiche que les constats absents de `FILE`, un rapport `--format json` précédent. `--fail-on` ne porte alors que sur les nouveaux constats |
+| `--min-epss P` | Masque les CVE dont le score EPSS est sous `P` (0 à 1, par exemple `0.1`). Les CVE exploitées activement restent affichées |
+| `--share on\|off` | Partage anonyme pour cette exécution (voir [partage anonyme](#partage-anonyme-désactivé-par-défaut)) |
+| `--share-preview` | Affiche sur stderr le résumé anonyme exact qui serait partagé ; n'envoie rien |
+| `--quiet`, `--verbose` | Progression sur stderr : seulement les erreurs, ou chaque fichier lu |
 
-Commandes : `scan`, `db update` (`--db`, `--ecosystems` ; par défaut npm, Packagist, PyPI, NuGet, Go, RubyGems, Maven et l'écosystème du système), `version`, `help`.
+Commandes : `scan`, `affected CVE-ID` (`--root`, `--project`, `--db`, `--online`, `--json`, `--lang`), `db update` (`--db`, `--ecosystems` ; par défaut npm, Packagist, PyPI, NuGet, Go, RubyGems, Maven et l'écosystème du système), `share status|on|off`, `version`, `help`.
 
-Codes de sortie : `0` succès, `1` un constat atteint `--fail-on` (ou `db update` a échoué pour une source), `2` erreur d'usage. Référence complète (en anglais) : [command line](docs/command-line-reference.md).
+Codes de sortie : `0` succès, `1` un constat atteint `--fail-on` (`affected` : le serveur est concerné ; `db update` : une source a échoué), `2` erreur d'usage, `3` `affected` ne peut pas conclure (bases CVE absentes). Référence complète (en anglais) : [command line](docs/command-line-reference.md).
 
 ## Utilisation en CI
 
@@ -170,7 +199,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AttackScout/attackscout-agent@v0.2.3
+      - uses: AttackScout/attackscout-agent@v0.2.4
         with:
           fail-on: high
           args: --lang fr
@@ -178,7 +207,7 @@ jobs:
 
 | Plateforme | Comment | Guide (en anglais) |
 |---|---|---|
-| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.2.3`, alertes dans l'onglet Sécurité | [GitHub Actions](docs/github-actions.md) |
+| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.2.4`, alertes dans l'onglet Sécurité | [GitHub Actions](docs/github-actions.md) |
 | GitLab CI | `include:` de `ci/gitlab/attackscout-agent.gitlab-ci.yml`, artefacts SARIF et JSON | [GitLab CI](docs/gitlab-ci.md) |
 | Azure DevOps | modèle `ci/azure-devops/attackscout-agent.yml` ou tâche `AttackScoutAgent@0` | [Azure DevOps](docs/azure-devops.md) |
 | Autre | `attackscout-agent scan --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
@@ -191,14 +220,31 @@ Sur un serveur, la même commande fonctionne depuis cron ou un script de déploi
 
 Deux commandes explicites utilisent le réseau, et elles seules :
 
-- `attackscout-agent db update` télécharge les archives OSV (`all.zip`) de chaque écosystème depuis `https://osv-vulnerabilities.storage.googleapis.com`, la liste KEV depuis `https://www.cisa.gov` et les données de `https://endoflife.date`, dans le répertoire de cache de l'utilisateur (`--db` pour le changer). Rien sur votre serveur n'est envoyé.
+- `attackscout-agent db update` télécharge les archives OSV (`all.zip`) de chaque écosystème depuis `https://osv-vulnerabilities.storage.googleapis.com`, la liste KEV depuis `https://www.cisa.gov`, les scores EPSS de FIRST depuis `https://epss.empiricalsecurity.com` et les données de `https://endoflife.date`, dans le répertoire de cache de l'utilisateur (`--db` pour le changer). Rien sur votre serveur n'est envoyé.
 - `attackscout-agent scan --online` envoie à `https://api.osv.dev` le **nom, la version et l'écosystème** de chaque paquet, puis récupère le détail des vulnérabilités correspondantes par leur identifiant. Aucun chemin, nom de fichier, nom de machine ni nom de domaine n'est envoyé. Les paquets npm locaux (liens `file:`) ne sont pas envoyés.
 
 Sans base locale et sans `--online`, le rapport indique « CVE non vérifiées » au lieu d'affirmer qu'il n'y en a pas.
 
-Comment c'est garanti : `nonetwork_test.go` analyse chaque fichier source et seul `internal/vulns` peut importer un paquet réseau ; `TestDefaultScanUsesNoNetwork` lance une analyse par défaut complète avec une garde sur `http.DefaultTransport` et échoue à la moindre requête. Détails (en anglais) : [network and offline use](docs/offline-and-network.md).
+Comment c'est garanti : `nonetwork_test.go` analyse chaque fichier source et seuls `internal/vulns` (et `internal/share`, ci-dessous) peuvent importer un paquet réseau ; `TestDefaultScanUsesNoNetwork` lance une analyse par défaut complète avec une garde sur `http.DefaultTransport` et échoue à la moindre requête. Détails (en anglais) : [network and offline use](docs/offline-and-network.md).
+
+### Partage anonyme (désactivé par défaut)
+
+**Inactif en 0.2.4 : cette version n'envoie jamais rien, quelle que soit la réponse ou le réglage.** Le code est prêt et testé ; il sera activé dans une version ultérieure, une fois publiée sur attackscout.com la politique de confidentialité qui le décrit. Cette section dit dès maintenant ce qu'il fera, pour que vous puissiez décider à l'avance.
+
+- **Une seule question, une seule fois,** au premier lancement interactif : *Partager vos résultats de façon anonyme pour enrichir la base AttackScout (statistiques et études) ? [o/N]*. Sans réponse, Entrée, hors terminal ou en CI : **non**. La réponse est enregistrée dans le répertoire de configuration de l'utilisateur (`attackscout-agent/share.json`).
+- **Ce qu'un « oui » envoie, une fois par analyse,** à `https://attackscout.com/api/agent/usage` : version de l'agent, système et architecture, commande (`scan`, `affected`), durée, mode CVE, noms et versions des environnements d'exécution, serveurs web, CMS, frameworks et Terraform, noms et versions des dépendances et paquets système **qui ont un avis public**, identifiants des constats et des CVE avec leur gravité et le drapeau KEV, le nombre par gravité, le jour, et un identifiant aléatoire renouvelé chaque mois calendaire.
+- **Jamais envoyé :** nom d'hôte, chemins, noms de fichiers, domaine, adresse IP (le serveur ne la conserve pas), contenu des fichiers, noms d'utilisateurs, noms de paquets privés, ni aucun identifiant qui dure plus d'un mois. Le serveur ne garde que des totaux par jour, pas les résumés.
+- **Le voir :** `attackscout-agent scan --share-preview` affiche le résumé exact sur stderr et n'envoie rien.
+- **Le couper :** `attackscout-agent share off`, `--share off` pour une exécution, `ATTACKSCOUT_SHARE=0` ou `DO_NOT_TRACK=1` (ces deux variables l'emportent sur tout le reste). `attackscout-agent share status` montre le choix en cours.
+- **Pourquoi :** publier des statistiques ouvertes (quelles versions et quelles CVE circulent vraiment) et savoir quels contrôles comptent.
+
+`TestSharePathIsExplicit` vérifie qu'une seule fonction peut envoyer le résumé et que la fonction reste indisponible dans ce binaire.
 
 ## FAQ
+
+### Suis-je concerné par cette CVE ?
+
+`attackscout-agent affected CVE-2024-4577` analyse le serveur et répond en une ligne : concerné (avec le composant, la version, l'endroit où il a été trouvé et la version corrigée), non concerné, ou inconnu quand les bases CVE manquent. Les codes de sortie `1`, `0` et `3` le rendent utilisable dans un script ou un outil de flotte (Ansible, boucle SSH).
 
 ### Comment vérifier la sécurité de mon site web depuis le serveur ?
 
@@ -210,7 +256,7 @@ Celui-ci est sous licence MIT, gratuit, et s'exécute en local sans compte. Il n
 
 ### Envoie-t-il mes données quelque part ?
 
-Pas par défaut. L'analyse par défaut ne fait aucune requête réseau, et un test échoue si elle en fait. `db update` télécharge des données publiques de vulnérabilités et n'envoie rien sur votre serveur. `--online` envoie à api.osv.dev des noms de paquets, des versions et des écosystèmes, rien d'autre.
+Pas par défaut. L'analyse par défaut ne fait aucune requête réseau, et un test échoue si elle en fait. `db update` télécharge des données publiques de vulnérabilités et n'envoie rien sur votre serveur. `--online` envoie à api.osv.dev des noms de paquets, des versions et des écosystèmes, rien d'autre. Le partage anonyme est coupé sauf si vous répondez oui, et totalement inactif en 0.2.4 : voir [partage anonyme](#partage-anonyme-désactivé-par-défaut).
 
 ### Comment repérer des fichiers .env, .git ou de sauvegarde exposés dans la racine web ?
 
