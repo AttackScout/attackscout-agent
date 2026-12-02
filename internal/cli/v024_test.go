@@ -146,17 +146,15 @@ func TestShareUnavailable(t *testing.T) {
 		t.Fatal("sharing must stay unavailable in this version")
 	}
 	e := envWithStore(t)
-	e.interactive = true
-	e.stdin = strings.NewReader("y\n")
 	sent := 0
 	e.send = func(share.Payload) error { sent++; return nil }
 	code, _, errs := runT(t, e, "scan", "--project", npmOnly(t), "--share", "on")
 	if code != ExitOK || sent != 0 || !strings.Contains(errs, "not available in this version") {
 		t.Fatalf("%d sent=%d %q", code, sent, errs)
 	}
-	// no question asked
-	if strings.Contains(errs, "[y/N]") {
-		t.Fatal("question asked while unavailable")
+	// no notice while unavailable
+	if strings.Contains(errs, "Anonymous statistics are on") {
+		t.Fatal("notice printed while unavailable")
 	}
 	_, _, errs = runT(t, e, "scan", "--project", npmOnly(t), "--share-preview")
 	if !strings.Contains(errs, `"schema": 1`) || strings.Contains(errs, npmOnly(t)) || sent != 0 {
@@ -170,7 +168,7 @@ func TestShareUnavailable(t *testing.T) {
 func TestShareCommand(t *testing.T) {
 	e := envWithStore(t)
 	code, out, _ := runT(t, e, "share")
-	if code != ExitOK || !strings.Contains(out, "off (never asked)") || !strings.Contains(out, "Never shared: host name") {
+	if code != ExitOK || !strings.Contains(out, "on (default)") || !strings.Contains(out, "Never shared: host name") {
 		t.Fatalf("%d %s", code, out)
 	}
 	if code, out, errs := runT(t, e, "share", "on"); code != ExitOK || !strings.Contains(out, "on") || !strings.Contains(errs, "not available") {
@@ -204,19 +202,17 @@ func TestShareCommand(t *testing.T) {
 	}
 }
 
-// With the feature available (next versions), a yes sends one summary
-// without any path; a failure to send never changes the exit code.
+// With the feature available, the default sends one summary without any
+// path; a failure to send is silent and never changes the exit code.
 func TestShareWhenAvailable(t *testing.T) {
 	share.Available = true
 	defer func() { share.Available = false }()
 	e := envWithStore(t)
-	e.interactive = true
-	e.stdin = strings.NewReader("o\n")
 	var got []share.Payload
 	e.send = func(p share.Payload) error { got = append(got, p); return errors.New("offline") }
 	proj := npmOnly(t)
 	code, out, errs := runT(t, e, "scan", "--project", proj, "--db", localDB(t), "--lang", "fr")
-	if code != ExitOK || !strings.Contains(errs, "[o/N]") || len(got) != 1 || !strings.Contains(errs, "not sent: offline") {
+	if code != ExitOK || !strings.Contains(errs, "Statistiques anonymes actives") || len(got) != 1 || strings.Contains(errs, "not sent") {
 		t.Fatalf("%d %d\n%s\n%s", code, len(got), out, errs)
 	}
 	data, _ := json.Marshal(got[0])
@@ -224,10 +220,9 @@ func TestShareWhenAvailable(t *testing.T) {
 		!strings.Contains(string(data), "CVE-2021-23337") || len(got[0].MonthID) != 16 {
 		t.Fatalf("payload: %s", data)
 	}
-	// the answer is saved: no second question
-	e.stdin = strings.NewReader("")
+	// the notice is printed once
 	_, _, errs = runT(t, e, "scan", "--project", proj, "--quiet")
-	if strings.Contains(errs, "[o/N]") || len(got) != 2 {
+	if strings.Contains(errs, "Statistiques") || len(got) != 2 {
 		t.Fatalf("%d %s", len(got), errs)
 	}
 	// affected shares only the findings of its CVE
@@ -239,5 +234,15 @@ func TestShareWhenAvailable(t *testing.T) {
 	_, _, _ = runT(t, e, "scan", "--project", proj, "--share", "off")
 	if len(got) != 3 {
 		t.Fatal("sent despite --share off")
+	}
+	// --share on reports a failed send; "share off" stops the default
+	_, _, errs = runT(t, e, "scan", "--project", proj, "--share", "on")
+	if len(got) != 4 || !strings.Contains(errs, "not sent: offline") {
+		t.Fatalf("%d %s", len(got), errs)
+	}
+	_, _, _ = runT(t, e, "share", "off")
+	_, _, _ = runT(t, e, "scan", "--project", proj)
+	if len(got) != 4 {
+		t.Fatal("sent after share off")
 	}
 }

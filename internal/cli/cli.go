@@ -69,17 +69,14 @@ type env struct {
 	phpDirs []string
 	sysroot string
 	// anonymous sharing (see internal/share)
-	getenv      share.Env
-	stdin       io.Reader
-	interactive bool
-	store       share.Store
-	send        func(share.Payload) error
+	getenv share.Env
+	store  share.Store
+	send   func(share.Payload) error
 }
 
 func defaultEnv() env {
 	e := env{exec: inventory.LocalExec, now: time.Now, goos: runtime.GOOS, getwd: os.Getwd,
-		getenv: os.Getenv, stdin: os.Stdin, store: share.DefaultStore(), send: sendShare}
-	e.interactive = share.IsTerminal(os.Stdin) && share.IsTerminal(os.Stderr) && !share.IsCI(os.Getenv)
+		getenv: os.Getenv, store: share.DefaultStore(), send: sendShare}
 	if e.goos == "windows" {
 		e.nginx = []string{`C:\nginx\conf`}
 		e.apache = []string{`C:\Apache24\conf`}

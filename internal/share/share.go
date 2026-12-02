@@ -1,5 +1,6 @@
-// Package share sends an anonymous summary of a run to AttackScout, only
-// when the user said yes. Nothing is sent by default.
+// Package share sends an anonymous summary of a run to AttackScout. It is on
+// by default and easy to turn off (DO_NOT_TRACK=1, ATTACKSCOUT_SHARE=0,
+// --share off, "attackscout-agent share off").
 //
 // What is sent (schema 1): agent version, operating system and architecture,
 // command, duration, CVE mode, the names and versions of runtimes, web
@@ -17,13 +18,11 @@
 //  1. DO_NOT_TRACK=1 or ATTACKSCOUT_SHARE=0: off;
 //  2. --share on|off for this run;
 //  3. ATTACKSCOUT_SHARE=1;
-//  4. the choice saved by "attackscout-agent share on|off" or at the first
-//     interactive run;
-//  5. no answer, not a terminal, CI: off.
+//  4. the choice saved by "attackscout-agent share on|off";
+//  5. otherwise on: the first such run prints a notice once and saves "on".
 package share
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -259,30 +258,29 @@ func ParseFlag(v string) (string, error) {
 	return "", fmt.Errorf("unknown value %q for --share (on, off)", v)
 }
 
-// Question is the only question asked, once, at the first interactive run.
-var Question = map[string]string{
-	"en": "Share your results anonymously to enrich the AttackScout database (statistics and studies)?\n" +
-		"No host name, path, domain or file content is ever sent. Details: attackscout-agent share status\n" +
-		"[y/N] ",
-	"fr": "Partager vos résultats de façon anonyme pour enrichir la base AttackScout (statistiques et études) ?\n" +
-		"Aucun nom d'hôte, chemin, domaine ni contenu de fichier n'est envoyé. Détails : attackscout-agent share status\n" +
-		"[o/N] ",
+// Notice is printed once, at the first run that shares (sharing is on by
+// default; it is the only message, no question is asked).
+var Notice = map[string]string{
+	"en": "Anonymous statistics are on: each scan sends a summary (versions, CVE and finding identifiers) to enrich the AttackScout database.\n" +
+		"No host name, path, domain or file content is ever sent. See it: --share-preview. Turn it off: attackscout-agent share off (or DO_NOT_TRACK=1).\n",
+	"fr": "Statistiques anonymes actives : chaque analyse envoie un résumé (versions, identifiants de CVE et de constats) pour enrichir la base AttackScout.\n" +
+		"Aucun nom d'hôte, chemin, domaine ni contenu de fichier n'est envoyé. Voir : --share-preview. Désactiver : attackscout-agent share off (ou DO_NOT_TRACK=1).\n",
 }
 
 // Decision gathers what decides a run.
 type Decision struct {
-	Flag        string // "on", "off" or ""
-	Getenv      Env
-	Interactive bool // stdin and stderr are terminals, not CI
-	Store       Store
-	In          io.Reader // answer to the question
-	Out         io.Writer // where the question is written
-	Lang        string
-	Now         time.Time
+	Flag   string // "on", "off" or ""
+	Getenv Env
+	Store  Store
+	Out    io.Writer // where the notice is written (nil: quiet)
+	Lang   string
+	Now    time.Time
 }
 
-// Decide returns whether this run shares its summary. It may ask the
-// question and save the answer.
+// Decide returns whether this run shares its summary. Sharing is on by
+// default; it is off with DO_NOT_TRACK=1, ATTACKSCOUT_SHARE=0, --share off or
+// a saved "share off". The first time it shares without a saved choice, it
+// prints the notice and saves "on" so the notice is not repeated.
 func Decide(d Decision) bool {
 	if !Available || Optout(d.Getenv) {
 		return false
@@ -297,39 +295,15 @@ func Decide(d Decision) bool {
 	if c, ok := d.Store.Load(); ok {
 		return c.Share == "on"
 	}
-	if !d.Interactive || d.In == nil || d.Out == nil {
-		return false
-	}
-	q := Question["en"]
-	if d.Lang == "fr" {
-		q = Question["fr"]
-	}
-	_, _ = io.WriteString(d.Out, "\n"+q)
-	line, _ := bufio.NewReader(d.In).ReadString('\n')
-	ans := strings.ToLower(strings.TrimSpace(line))
-	on := ans == "y" || ans == "yes" || ans == "o" || ans == "oui"
-	c := Choice{Share: "off", Asked: d.Now.UTC().Format("2006-01-02")}
-	if on {
-		c.Share = "on"
-	}
-	_ = d.Store.Save(c)
-	return on
-}
-
-// IsCI tells whether the run looks like a CI job.
-func IsCI(getenv Env) bool {
-	for _, k := range []string{"CI", "GITHUB_ACTIONS", "GITLAB_CI", "TF_BUILD", "JENKINS_URL", "BUILDKITE", "CIRCLECI"} {
-		if getenv(k) != "" {
-			return true
+	if d.Out != nil {
+		n := Notice["en"]
+		if d.Lang == "fr" {
+			n = Notice["fr"]
 		}
+		_, _ = io.WriteString(d.Out, "\n"+n)
 	}
-	return false
-}
-
-// IsTerminal tells whether f is a character device (a console).
-func IsTerminal(f *os.File) bool {
-	st, err := f.Stat()
-	return err == nil && st.Mode()&os.ModeCharDevice != 0
+	_ = d.Store.Save(Choice{Share: "on", Asked: d.Now.UTC().Format("2006-01-02")})
+	return true
 }
 
 // ErrUnavailable is returned by Send when the build does not share.

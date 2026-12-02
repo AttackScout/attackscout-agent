@@ -6,7 +6,7 @@
 attackscout-agent scan [flags]       scan the server
 attackscout-agent affected CVE-ID    tell whether this server is affected by one CVE
 attackscout-agent db update [flags]  download the OSV, CISA KEV, EPSS and endoflife.date data (network)
-attackscout-agent share status|on|off  anonymous sharing of results (off by default, not active in 0.2.4)
+attackscout-agent share status|on|off  anonymous statistics (on by default once active, not active in 0.2.4)
 attackscout-agent version            print the version
 attackscout-agent help               print the usage
 ```
@@ -32,7 +32,7 @@ attackscout-agent help               print the usage
 | `--explain` | Under each finding of the text report: what is wrong in plain words, the risk for the business, the first step and who to tell, and a guide on attackscout.com. The JSON report always has it in `explain` |
 | `--baseline FILE` | Show only the findings absent from `FILE`, a JSON report written earlier by `scan --format json`. A finding is the same when its identifier, path, component name and CVE are the same (an upgrade that keeps the CVE is not new). `--fail-on` applies to the findings left |
 | `--min-epss P` | Hide the CVE findings whose EPSS score is below `P` (0 to 1). CVEs listed by CISA as exploited, and CVEs without an EPSS score, are always shown. Ignored, with a warning, when the EPSS file is not downloaded |
-| `--share on\|off` | Anonymous sharing for this run only; see [network](offline-and-network.md#anonymous-sharing-off-by-default) |
+| `--share on\|off` | Anonymous sharing for this run only; see [network](offline-and-network.md#anonymous-statistics-on-by-default-easy-to-turn-off) |
 | `--share-preview` | Print on stderr the anonymous summary that would be shared, and send nothing |
 | `--quiet` | Print nothing on stderr except errors (progress and summary hidden) |
 | `--verbose` | Also print every file read on stderr |

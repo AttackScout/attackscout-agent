@@ -175,7 +175,7 @@ Il lit les **fichiers** de certificats sur le disque. Il n'ouvre aucune connexio
 | `--explain` | Sous chaque constat : ce qui pèche en mots simples, le risque, la première action et qui prévenir, et un guide. Toujours présent en JSON (`explain`) |
 | `--baseline FILE` | N'affiche que les constats absents de `FILE`, un rapport `--format json` précédent. `--fail-on` ne porte alors que sur les nouveaux constats |
 | `--min-epss P` | Masque les CVE dont le score EPSS est sous `P` (0 à 1, par exemple `0.1`). Les CVE exploitées activement restent affichées |
-| `--share on\|off` | Partage anonyme pour cette exécution (voir [partage anonyme](#partage-anonyme-désactivé-par-défaut)) |
+| `--share on\|off` | Partage anonyme pour cette exécution (voir [statistiques anonymes](#statistiques-anonymes-actives-par-défaut-faciles-à-couper)) |
 | `--share-preview` | Affiche sur stderr le résumé anonyme exact qui serait partagé ; n'envoie rien |
 | `--quiet`, `--verbose` | Progression sur stderr : seulement les erreurs, ou chaque fichier lu |
 
@@ -227,12 +227,12 @@ Sans base locale et sans `--online`, le rapport indique « CVE non vérifiées �
 
 Comment c'est garanti : `nonetwork_test.go` analyse chaque fichier source et seuls `internal/vulns` (et `internal/share`, ci-dessous) peuvent importer un paquet réseau ; `TestDefaultScanUsesNoNetwork` lance une analyse par défaut complète avec une garde sur `http.DefaultTransport` et échoue à la moindre requête. Détails (en anglais) : [network and offline use](docs/offline-and-network.md).
 
-### Partage anonyme (désactivé par défaut)
+### Statistiques anonymes (actives par défaut, faciles à couper)
 
-**Inactif en 0.2.4 : cette version n'envoie jamais rien, quelle que soit la réponse ou le réglage.** Le code est prêt et testé ; il sera activé dans une version ultérieure, une fois publiée sur attackscout.com la politique de confidentialité qui le décrit. Cette section dit dès maintenant ce qu'il fera, pour que vous puissiez décider à l'avance.
+**Inactif en 0.2.4 : cette version n'envoie jamais rien, quel que soit le réglage.** Le code est prêt et testé ; il sera activé dans une version ultérieure, une fois publiée sur attackscout.com la politique de confidentialité qui le décrit. Cette section dit dès maintenant ce qu'il fera, pour que vous puissiez le couper à l'avance.
 
-- **Une seule question, une seule fois,** au premier lancement interactif : *Partager vos résultats de façon anonyme pour enrichir la base AttackScout (statistiques et études) ? [o/N]*. Sans réponse, Entrée, hors terminal ou en CI : **non**. La réponse est enregistrée dans le répertoire de configuration de l'utilisateur (`attackscout-agent/share.json`).
-- **Ce qu'un « oui » envoie, une fois par analyse,** à `https://attackscout.com/api/v1/agent/partage` : version de l'agent, système et architecture, commande (`scan`, `affected`), durée, mode CVE, noms et versions des environnements d'exécution, serveurs web, CMS, frameworks et Terraform, noms et versions des dépendances et paquets système **qui ont un avis public**, identifiants des constats et des CVE avec leur gravité et le drapeau KEV, le nombre par gravité, le jour, et un identifiant aléatoire renouvelé chaque mois calendaire.
+- **Actif par défaut, sans question.** La première exécution qui partage affiche une fois un avis de deux lignes (ce qui est envoyé, comment le couper) ; le choix est enregistré dans le répertoire de configuration de l'utilisateur (`attackscout-agent/share.json`). Un envoi raté est silencieux et ne change jamais le code de sortie.
+- **Ce qui est envoyé, une fois par analyse,** à `https://attackscout.com/api/v1/agent/partage` : version de l'agent, système et architecture, commande (`scan`, `affected`), durée, mode CVE, noms et versions des environnements d'exécution, serveurs web, CMS, frameworks et Terraform, noms et versions des dépendances et paquets système **qui ont un avis public**, identifiants des constats et des CVE avec leur gravité et le drapeau KEV, le nombre par gravité, le jour, et un identifiant aléatoire renouvelé chaque mois calendaire.
 - **Jamais envoyé :** nom d'hôte, chemins, noms de fichiers, domaine, adresse IP (le serveur ne la conserve pas), contenu des fichiers, noms d'utilisateurs, noms de paquets privés, ni aucun identifiant qui dure plus d'un mois. Le serveur ne garde que des totaux par jour, pas les résumés.
 - **Le voir :** `attackscout-agent scan --share-preview` affiche le résumé exact sur stderr et n'envoie rien.
 - **Le couper :** `attackscout-agent share off`, `--share off` pour une exécution, `ATTACKSCOUT_SHARE=0` ou `DO_NOT_TRACK=1` (ces deux variables l'emportent sur tout le reste). `attackscout-agent share status` montre le choix en cours.
@@ -256,7 +256,7 @@ Celui-ci est sous licence MIT, gratuit, et s'exécute en local sans compte. Il n
 
 ### Envoie-t-il mes données quelque part ?
 
-Pas par défaut. L'analyse par défaut ne fait aucune requête réseau, et un test échoue si elle en fait. `db update` télécharge des données publiques de vulnérabilités et n'envoie rien sur votre serveur. `--online` envoie à api.osv.dev des noms de paquets, des versions et des écosystèmes, rien d'autre. Le partage anonyme est coupé sauf si vous répondez oui, et totalement inactif en 0.2.4 : voir [partage anonyme](#partage-anonyme-désactivé-par-défaut).
+Rien sur votre serveur en 0.2.4 : l'analyse par défaut ne fait aucune requête réseau, et un test échoue si elle en fait. À partir de la version qui active les statistiques anonymes, chaque analyse envoie un résumé anonyme (ni nom d'hôte, ni chemin, ni domaine), sauf si vous le coupez. `db update` télécharge des données publiques de vulnérabilités et n'envoie rien sur votre serveur. `--online` envoie à api.osv.dev des noms de paquets, des versions et des écosystèmes, rien d'autre. Statistiques anonymes : voir [statistiques anonymes](#statistiques-anonymes-actives-par-défaut-faciles-à-couper), à couper avec `attackscout-agent share off` ou `DO_NOT_TRACK=1`.
 
 ### Comment repérer des fichiers .env, .git ou de sauvegarde exposés dans la racine web ?
 

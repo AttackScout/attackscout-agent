@@ -33,8 +33,7 @@ func shareRun(rep scan.Report, command string, d time.Duration, flag string, pre
 	if quiet {
 		out = nil
 	}
-	on := share.Decide(share.Decision{Flag: flag, Getenv: e.getenv, Interactive: e.interactive && !quiet,
-		Store: e.store, In: e.stdin, Out: out, Lang: lang, Now: e.now()})
+	on := share.Decide(share.Decision{Flag: flag, Getenv: e.getenv, Store: e.store, Out: out, Lang: lang, Now: e.now()})
 	if !on {
 		if flag == "on" && !share.Available && !quiet {
 			_, _ = fmt.Fprintln(stderr, "--share on: anonymous sharing is not available in this version, nothing was sent.")
@@ -42,7 +41,8 @@ func shareRun(rep scan.Report, command string, d time.Duration, flag string, pre
 		return
 	}
 	p := share.Build(rep, version(), command, d, e.now(), e.store.MonthID(e.now()))
-	if err := e.send(p); err != nil && !quiet {
+	// A failed send is silent unless sharing was asked for explicitly.
+	if err := e.send(p); err != nil && flag == "on" && !quiet {
 		_, _ = fmt.Fprintf(stderr, "anonymous summary not sent: %v\n", err)
 	}
 }
@@ -70,7 +70,7 @@ func runShare(args []string, stdout, stderr io.Writer, e env) int {
 		_, _ = fmt.Fprintf(stdout, "anonymous sharing: %s (saved in %s)\n", cmd, e.store.Dir)
 		return ExitOK
 	case "status":
-		state := "off (never asked)"
+		state := "on (default)"
 		if c, ok := e.store.Load(); ok {
 			state = c.Share + " (saved on " + c.Asked + ")"
 		}
@@ -90,7 +90,7 @@ func runShare(args []string, stdout, stderr io.Writer, e env) int {
 	return ExitUsage
 }
 
-const shareDetails = `What is shared, only if you say yes (one summary per scan, to ` + share.Endpoint + `):
+const shareDetails = `What is shared by default (one summary per scan, to ` + share.Endpoint + `):
   - agent version, operating system, architecture, command, duration, CVE mode
   - names and versions of runtimes, web servers, CMS, frameworks and Terraform
   - names and versions of dependencies and system packages that have a public advisory

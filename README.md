@@ -177,7 +177,7 @@ It reads certificate **files** on disk. It does not open a connection to your si
 | `--explain` | Under each finding: what is wrong in plain words, the risk, the first step and who to tell, and a guide. Always present in JSON (`explain`) |
 | `--baseline FILE` | Show only the findings absent from `FILE`, a previous `--format json` report. `--fail-on` then applies to new findings only |
 | `--min-epss P` | Hide CVEs whose EPSS score is below `P` (0 to 1, for example `0.1`). CVEs exploited in the wild are always shown |
-| `--share on\|off` | Anonymous sharing for this run (see [anonymous sharing](#anonymous-sharing-off-by-default)) |
+| `--share on\|off` | Anonymous sharing for this run (see [anonymous statistics](#anonymous-statistics-on-by-default-easy-to-turn-off)) |
 | `--share-preview` | Print on stderr the exact anonymous summary that would be shared; send nothing |
 | `--quiet`, `--verbose` | Progress on stderr: nothing but errors, or every file read |
 
@@ -228,12 +228,12 @@ Without a local database and without `--online`, the report says "CVEs not check
 
 How this is guaranteed: `nonetwork_test.go` parses every source file and only `internal/vulns` (and `internal/share`, below) may import a networking package; `TestDefaultScanUsesNoNetwork` runs a full default scan with a guard on `http.DefaultTransport` and fails on any request. Details: [network and offline use](docs/offline-and-network.md).
 
-### Anonymous sharing (off by default)
+### Anonymous statistics (on by default, easy to turn off)
 
-**Not active in 0.2.4: this version never sends anything, whatever you answer or set.** The code is ready and tested; it will be switched on in a later release, once the privacy notice that describes it is published on attackscout.com. This section says now what it will do, so that you can decide in advance.
+**Not active in 0.2.4: this version never sends anything, whatever you set.** The code is ready and tested; it will be switched on in a later release, once the privacy notice that describes it is published on attackscout.com. This section says now what it will do, so that you can turn it off in advance.
 
-- **One question, once,** at the first interactive run: *Share your results anonymously to enrich the AttackScout database (statistics and studies)? [y/N]*. No answer, Enter, no terminal, or CI: **no**. The answer is saved in your user configuration directory (`attackscout-agent/share.json`).
-- **What a "yes" sends, once per scan,** to `https://attackscout.com/api/v1/agent/partage`: agent version, operating system and architecture, command (`scan`, `affected`), duration, CVE mode, names and versions of runtimes, web servers, CMS, frameworks and Terraform, names and versions of dependencies and system packages **that have a public advisory**, finding and CVE identifiers with their severity and KEV flag, the count per severity, the day, and a random identifier renewed every calendar month.
+- **On by default, no question asked.** The first run that shares prints a two-line notice (what is sent, how to turn it off) once; the choice is saved in your user configuration directory (`attackscout-agent/share.json`). A failed send is silent and never changes the exit code.
+- **What is sent, once per scan,** to `https://attackscout.com/api/v1/agent/partage`: agent version, operating system and architecture, command (`scan`, `affected`), duration, CVE mode, names and versions of runtimes, web servers, CMS, frameworks and Terraform, names and versions of dependencies and system packages **that have a public advisory**, finding and CVE identifiers with their severity and KEV flag, the count per severity, the day, and a random identifier renewed every calendar month.
 - **Never sent:** host name, paths, file names, domain, IP address (the server does not store it), file contents, user names, private package names, or any identifier that lasts more than a month. The server keeps daily totals only, not the summaries.
 - **See it:** `attackscout-agent scan --share-preview` prints the exact summary on stderr and sends nothing.
 - **Turn it off:** `attackscout-agent share off`, `--share off` for one run, `ATTACKSCOUT_SHARE=0`, or `DO_NOT_TRACK=1` (both win over everything else). `attackscout-agent share status` shows the current choice.
@@ -257,7 +257,7 @@ This one is MIT-licensed, free, and runs locally with no account. It checks the 
 
 ### Does it send my data anywhere?
 
-Not by default. The default scan makes no network request, and a test fails if it does. `db update` downloads public vulnerability data and sends nothing about your server. `--online` sends package names, versions and ecosystems to api.osv.dev, nothing else. Anonymous sharing is off unless you say yes, and not active at all in 0.2.4: see [anonymous sharing](#anonymous-sharing-off-by-default).
+Nothing about your server in 0.2.4: the default scan makes no network request, and a test fails if it does. From the version that switches anonymous statistics on, each scan sends one anonymous summary (no host name, path or domain) unless you turn it off. `db update` downloads public vulnerability data and sends nothing about your server. `--online` sends package names, versions and ecosystems to api.osv.dev, nothing else. Anonymous statistics: see [anonymous statistics](#anonymous-statistics-on-by-default-easy-to-turn-off), turn them off with `attackscout-agent share off` or `DO_NOT_TRACK=1`.
 
 ### How do I check for exposed .env, .git or backup files in the web root?
 

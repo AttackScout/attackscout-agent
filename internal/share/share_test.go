@@ -94,14 +94,45 @@ func TestDecide(t *testing.T) {
 	base := func(t *testing.T) Decision {
 		return Decision{Getenv: env(nil), Store: Store{Dir: t.TempDir()}, Now: now, Lang: "en"}
 	}
+	// default: on, the notice is printed once and "on" is saved
 	d := base(t)
+	var out strings.Builder
+	d.Out = &out
+	if !Decide(d) || !strings.Contains(out.String(), "Anonymous statistics are on") || !strings.Contains(out.String(), "share off") {
+		t.Fatal(out.String())
+	}
+	if c, ok := d.Store.Load(); !ok || c.Share != "on" || c.Asked != "2026-12-02" {
+		t.Fatalf("%+v", c)
+	}
+	out.Reset()
+	if !Decide(d) || out.Len() != 0 {
+		t.Fatal("notice printed twice")
+	}
+	// French notice; quiet (no writer) still shares
+	d = base(t)
+	d.Out, d.Lang = &out, "fr"
+	if !Decide(d) || !strings.Contains(out.String(), "Statistiques anonymes actives") {
+		t.Fatal(out.String())
+	}
+	d = base(t)
+	if !Decide(d) {
+		t.Fatal("quiet default must share")
+	}
+	// a saved "off" wins over the default
+	d = base(t)
+	_ = d.Store.Save(Choice{Share: "off"})
 	if Decide(d) {
-		t.Fatal("default must be off")
+		t.Fatal("saved off")
 	}
 	d.Flag = "on"
 	if !Decide(d) {
 		t.Fatal("--share on")
 	}
+	d.Flag = "off"
+	if Decide(base(t)) == false || Decide(d) {
+		t.Fatal("--share off")
+	}
+	d.Flag = "on"
 	d.Getenv = env(map[string]string{"DO_NOT_TRACK": "1"})
 	if Decide(d) {
 		t.Fatal("DO_NOT_TRACK must win")
@@ -111,37 +142,10 @@ func TestDecide(t *testing.T) {
 		t.Fatal("ATTACKSCOUT_SHARE=0 must win")
 	}
 	d = base(t)
+	_ = d.Store.Save(Choice{Share: "off"})
 	d.Getenv = env(map[string]string{"ATTACKSCOUT_SHARE": "1"})
 	if !Decide(d) {
 		t.Fatal("ATTACKSCOUT_SHARE=1")
-	}
-	// interactive: empty answer is no, and is saved
-	d = base(t)
-	var out strings.Builder
-	d.Interactive, d.In, d.Out = true, strings.NewReader("\n"), &out
-	if Decide(d) || !strings.Contains(out.String(), "[y/N]") {
-		t.Fatal(out.String())
-	}
-	if c, ok := d.Store.Load(); !ok || c.Share != "off" || c.Asked != "2026-12-02" {
-		t.Fatalf("%+v", c)
-	}
-	// a saved answer is not asked again
-	out.Reset()
-	d.In = strings.NewReader("y\n")
-	if Decide(d) || out.Len() != 0 {
-		t.Fatal("asked twice")
-	}
-	// French yes
-	d = base(t)
-	d.Interactive, d.In, d.Out, d.Lang = true, strings.NewReader("oui\n"), &out, "fr"
-	if !Decide(d) || !strings.Contains(out.String(), "[o/N]") {
-		t.Fatal("oui")
-	}
-	// not interactive: never asked
-	d = base(t)
-	d.In, d.Out = strings.NewReader("y\n"), &out
-	if Decide(d) {
-		t.Fatal("asked without a terminal")
 	}
 	// unavailable: nothing, whatever the flag
 	Available = false
@@ -190,14 +194,6 @@ func TestFlagsAndEnv(t *testing.T) {
 	if Optout(env(map[string]string{"DO_NOT_TRACK": "0"})) || !Optout(env(map[string]string{"DO_NOT_TRACK": "true"})) ||
 		!Optout(env(map[string]string{"ATTACKSCOUT_SHARE": "off"})) || Optout(env(nil)) {
 		t.Fatal("optout")
-	}
-	if !IsCI(env(map[string]string{"GITHUB_ACTIONS": "true"})) || IsCI(env(nil)) {
-		t.Fatal("ci")
-	}
-	f, _ := os.CreateTemp(t.TempDir(), "x")
-	defer func() { _ = f.Close() }()
-	if IsTerminal(f) {
-		t.Fatal("a file is not a terminal")
 	}
 }
 
