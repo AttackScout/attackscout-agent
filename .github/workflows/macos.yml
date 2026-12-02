@@ -1,0 +1,29 @@
+name: macOS
+
+# Native tests on macOS. Kept out of the CI of each commit: GitHub sometimes
+# cannot allocate a macOS runner and cancels the job after 15 minutes ("job
+# was not acquired by Runner of type hosted"), which turned main red although
+# the code was fine. The CI cross-compiles for darwin/arm64 and darwin/amd64
+# on every commit instead.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test ./...
