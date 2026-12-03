@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.2.5 - 2026-12-04
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Every release has its own section: the release workflow refuses a tag without one
+(`scripts/check-changelog.sh`).
+
+## [Unreleased]
+
+## [0.2.5] - 2026-12-04
 
 ### Added
 
@@ -8,9 +17,10 @@
 
 ### Changed
 
+- `CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with one section per version; the CI and the release workflow refuse a release without its section (`scripts/check-changelog.sh`).
 - Built-in help: the anonymous statistics are described as they will work once active (on by default, one-time notice, `share off` or `DO_NOT_TRACK=1` to turn them off). Still not active: nothing is sent.
 
-## 0.2.4 - 2026-12-03
+## [0.2.4] - 2026-12-03
 
 ### Added
 
@@ -23,7 +33,7 @@
 - End of the text report (and of `affected`): after the free external audit, a link to follow the domain with a free AttackScout account (`utm_campaign=monitor`); `--no-audit-link` hides both.
 - README: badges, one-line install, terminal capture (`docs/demo.svg`, made by `scripts/demo-svg.py` from real output).
 
-## 0.2.3 - 2026-12-01
+## [0.2.3] - 2026-12-01
 
 ### Added
 
@@ -34,7 +44,7 @@
 
 - The CVE column says to run `attackscout-agent db update` instead of "CVEs not checked".
 
-## 0.2.2 - 2026-12-01
+## [0.2.2] - 2026-12-01
 
 ### Added
 
@@ -52,7 +62,7 @@
 - The GitHub Action uploads SARIF with `github/codeql-action/upload-sarif@v4` (v3 is deprecated).
 - `go.mod` is tidy, and the CI checks it.
 
-## 0.2.0 - 2026-11-26
+## [0.2.0] - 2026-11-26
 
 ### Added
 
@@ -75,6 +85,16 @@
 - The link to the free external audit points to `attackscout.com/en`, appears only at the end of the text report, and is no longer in the JSON report or the usage text.
 - `--json` is kept as a shortcut for `--format json`.
 
-## 0.1.0
+## [0.1.0] - 2026-11-25
+
+### Added
 
 - First release: end of life, CVEs (OSV) in lockfiles, sensitive files, permissions, web server headers, `wp-config.php` and certificates. Read only, no network by default.
+
+[Unreleased]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.4...v0.2.5
+[0.2.4]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.3...v0.2.4
+[0.2.3]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.2...v0.2.3
+[0.2.2]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.0...v0.2.2
+[0.2.0]: https://github.com/AttackScout/attackscout-agent/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/AttackScout/attackscout-agent/releases/tag/v0.1.0
