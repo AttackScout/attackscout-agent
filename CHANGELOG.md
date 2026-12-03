@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.4 - 2026-12-03
+
+### Added
+
+- `--explain`: under each finding, the plain-language level for someone who is not a security specialist: what is wrong, the risk for the business, the first step and who to tell, and a guide on attackscout.com. The JSON report always carries it in `explain`.
+- `affected CVE-ID`: tells whether the server is affected by one CVE (or GHSA), with the component, version, where it was found, the fixed version, the CISA KEV flag and the EPSS score. Exit code `1` affected, `0` not affected, `3` cannot tell.
+- EPSS: `db update` downloads the FIRST EPSS scores; each CVE shows its probability of exploitation in the next 30 days. CVEs of the same severity are sorted exploited in the wild first, then by EPSS, then by CVSS. `--min-epss P` hides the CVEs below `P` (those exploited in the wild stay).
+- `--baseline FILE`: shows only the findings absent from a previous JSON report; `--fail-on` applies to the new findings only.
+- Anonymous statistics, **compiled in but not active in this version**: nothing is ever sent. Once switched on (after its privacy notice is published), they are on by default, with a one-time notice and no question; turn them off with `share off`, `--share off`, `ATTACKSCOUT_SHARE=0` or `DO_NOT_TRACK=1`. `share status|on|off`, `--share on|off` and `--share-preview` are already there; what it will send is documented in the README and in `docs/offline-and-network.md`.
+- JSON report: `epss_loaded`, `epss_date`, `baseline_hidden`, `epss_filtered`, and `epss`, `epss_percentile` on vulnerabilities (schema updated).
+- End of the text report (and of `affected`): after the free external audit, a link to follow the domain with a free AttackScout account (`utm_campaign=monitor`); `--no-audit-link` hides both.
+- README: badges, one-line install, terminal capture (`docs/demo.svg`, made by `scripts/demo-svg.py` from real output).
+
 ## 0.2.3 - 2026-12-01
 
 ### Added

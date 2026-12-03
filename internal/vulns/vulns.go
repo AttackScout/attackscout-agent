@@ -60,6 +60,10 @@ type Vuln struct {
 	KEV          bool   `json:"known_exploited"`
 	KEVDateAdded string `json:"kev_date_added,omitempty"`
 	Ransomware   bool   `json:"known_ransomware_use,omitempty"`
+	// EPSS: probability of exploitation in the next 30 days (FIRST), and
+	// its percentile; absent when the EPSS file is not downloaded.
+	EPSS           float64 `json:"epss,omitempty"`
+	EPSSPercentile float64 `json:"epss_percentile,omitempty"`
 }
 
 // AdvisoryURL is the public page of a vulnerability on osv.dev.

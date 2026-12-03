@@ -12,13 +12,15 @@ import (
 	"testing"
 )
 
-// Network rule: no network call except "db update" and "--online".
+// Network rule: no network call except "db update", "--online" and the
+// anonymous summary the user agreed to share (internal/share, off by default,
+// and not available until the privacy notice is published).
 //
-//  1. Only internal/vulns may import a networking package.
+//  1. Only internal/vulns and internal/share may import a networking package.
 //  2. The functions of internal/vulns that build a network client
 //     (Online, Update, UpdateFeeds, NewHTTPClient) are used only by two functions of
 //     internal/cli: onlineMatcher (--online) and runDBUpdate (db update).
-//  3. No telemetry, no update check: no other file mentions an http(s) host
+//  3. No other telemetry, no update check: no other file mentions an http(s) host
 //     except documentation links in comments and the report link.
 //
 // The default path is also checked at run time by
@@ -28,6 +30,7 @@ import (
 var networkImports = []string{"net", "net/http", "net/url", "net/rpc", "net/smtp", "net/mail", "crypto/tls", "google.golang.org/grpc", "osv.dev/bindings/go/osvdev"}
 
 const vulnsPkg = "github.com/attackscout/attackscout-agent/internal/vulns"
+const sharePkg = "github.com/attackscout/attackscout-agent/internal/share"
 
 func sources(t *testing.T) map[string]*ast.File {
 	t.Helper()
@@ -64,8 +67,8 @@ func TestOnlyVulnsImportsNetwork(t *testing.T) {
 		for _, imp := range f.Imports {
 			path, _ := strconv.Unquote(imp.Path.Value)
 			for _, n := range networkImports {
-				if (path == n || strings.HasPrefix(path, n+"/")) && !strings.HasPrefix(p, "internal/vulns/") {
-					t.Errorf("%s imports %s: only internal/vulns may use the network", p, path)
+				if (path == n || strings.HasPrefix(path, n+"/")) && !strings.HasPrefix(p, "internal/vulns/") && !strings.HasPrefix(p, "internal/share/") {
+					t.Errorf("%s imports %s: only internal/vulns and internal/share may use the network", p, path)
 				}
 			}
 		}
@@ -119,10 +122,14 @@ func TestNoHostsInCode(t *testing.T) {
 	allowedHosts := []string{
 		"https://attackscout.com/en?utm_source=attackscout-agent&utm_medium=cli&utm_campaign=report",
 		"https://github.com/AttackScout/attackscout-agent",
+		"https://attackscout.com/en/login?inscription&utm_source=attackscout-agent&utm_medium=cli&utm_campaign=monitor",
+		"https://attackscout.com/fr/connexion?inscription&utm_source=attackscout-agent&utm_medium=cli&utm_campaign=monitor",
 		"https://json.schemastore.org/sarif-2.1.0.json", // SARIF schema identifier, never fetched
 		"https://osv-vulnerabilities.storage.googleapis.com",
 		"https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
 		"https://endoflife.date/api/v1/products",
+		"https://epss.empiricalsecurity.com/epss_scores-current.csv.gz",
+		"https://attackscout.com/api/v1/agent/partage", // anonymous summary, only after a yes
 	}
 	for p, f := range sources(t) {
 		ast.Inspect(f, func(n ast.Node) bool {
@@ -148,6 +155,58 @@ func TestNoHostsInCode(t *testing.T) {
 			t.Errorf("%s: unexpected URL literal %q", p, s)
 			return true
 		})
+	}
+}
+
+// The anonymous summary is sent from one function only, sendShare, which is
+// reached only after share.Decide returned true; and the feature stays
+// unavailable in this build until the privacy notice is published.
+func TestSharePathIsExplicit(t *testing.T) {
+	networked := map[string]bool{"Send": true, "NewHTTPClient": true}
+	uses := 0
+	for p, f := range sources(t) {
+		alias := ""
+		for _, imp := range f.Imports {
+			if path, _ := strconv.Unquote(imp.Path.Value); path == sharePkg {
+				alias = "share"
+				if imp.Name != nil {
+					alias = imp.Name.Name
+				}
+			}
+		}
+		if alias == "" {
+			continue
+		}
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			name := "<package scope>"
+			if ok {
+				name = fn.Name.Name
+			}
+			ast.Inspect(decl, func(n ast.Node) bool {
+				sel, ok := n.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				if id, ok := sel.X.(*ast.Ident); ok && id.Name == alias && networked[sel.Sel.Name] {
+					uses++
+					if p != "internal/cli/share.go" || name != "sendShare" {
+						t.Errorf("%s: %s uses share.%s; only sendShare may", p, name, sel.Sel.Name)
+					}
+				}
+				return true
+			})
+		}
+	}
+	if uses != 2 {
+		t.Errorf("expected 2 uses (Send, NewHTTPClient) in sendShare, got %d", uses)
+	}
+	data, err := os.ReadFile(filepath.Join("internal", "share", "share.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "var Available = false") {
+		t.Error("anonymous sharing must stay unavailable (Available = false) until the privacy notice is published")
 	}
 }
 

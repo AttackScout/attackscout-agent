@@ -4,7 +4,9 @@
 
 ```text
 attackscout-agent scan [flags]       scan the server
-attackscout-agent db update [flags]  download the OSV, CISA KEV and endoflife.date data (network)
+attackscout-agent affected CVE-ID    tell whether this server is affected by one CVE
+attackscout-agent db update [flags]  download the OSV, CISA KEV, EPSS and endoflife.date data (network)
+attackscout-agent share status|on|off  anonymous statistics (on by default once active, not active in 0.2.4)
 attackscout-agent version            print the version
 attackscout-agent help               print the usage
 ```
@@ -26,7 +28,12 @@ attackscout-agent help               print the usage
 | `--sysroot DIR` | Where the dpkg, rpm and apk databases and `etc/os-release` are read. Default `/` (none on Windows) |
 | `--lang LANG` | `en` (default) or `fr` |
 | `--online` | Query api.osv.dev (sends package names, versions and ecosystems only) |
-| `--db DIR` | Database directory (OSV archives, CISA KEV, endoflife.date). Default: user cache directory + `attackscout-agent` |
+| `--db DIR` | Database directory (OSV archives, CISA KEV, EPSS, endoflife.date). Default: user cache directory + `attackscout-agent` |
+| `--explain` | Under each finding of the text report: what is wrong in plain words, the risk for the business, the first step and who to tell, and a guide on attackscout.com. The JSON report always has it in `explain` |
+| `--baseline FILE` | Show only the findings absent from `FILE`, a JSON report written earlier by `scan --format json`. A finding is the same when its identifier, path, component name and CVE are the same (an upgrade that keeps the CVE is not new). `--fail-on` applies to the findings left |
+| `--min-epss P` | Hide the CVE findings whose EPSS score is below `P` (0 to 1). CVEs listed by CISA as exploited, and CVEs without an EPSS score, are always shown. Ignored, with a warning, when the EPSS file is not downloaded |
+| `--share on\|off` | Anonymous sharing for this run only; see [network](offline-and-network.md#anonymous-statistics-on-by-default-easy-to-turn-off) |
+| `--share-preview` | Print on stderr the anonymous summary that would be shared, and send nothing |
 | `--quiet` | Print nothing on stderr except errors (progress and summary hidden) |
 | `--verbose` | Also print every file read on stderr |
 
@@ -37,15 +44,28 @@ attackscout-agent help               print the usage
 | `--db DIR` | Database directory |
 | `--ecosystems LIST` | Comma-separated OSV ecosystems. Default `npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven` plus the ecosystem of the system read in `/etc/os-release` (Debian, Ubuntu, Alpine, Red Hat, Rocky Linux, AlmaLinux, SUSE) |
 
-`db update` also downloads the CISA KEV list and the endoflife.date data of each product; each source is reported on its own line.
+`db update` also downloads the CISA KEV list, the FIRST EPSS scores (all CVEs, about 2 MB compressed) and the endoflife.date data of each product; each source is reported on its own line.
+
+## affected
+
+```text
+attackscout-agent affected CVE-2024-4577 [--root DIR] [--project DIR] [--db DIR] [--online] [--json] [--lang fr]
+```
+
+Runs the same inventory as `scan`, then looks for the CVE (or GHSA, or another OSV identifier) in the vulnerabilities of every component, by identifier and aliases. It prints the components affected, their version, where they were found, the fixed version, the CISA KEV flag and the EPSS score. Exit code `1` when affected, `0` when not, `3` when it cannot tell because an ecosystem was not checked (run `db update` or use `--online`).
+
+## Order of the findings
+
+Findings are sorted by severity. Among CVEs of the same severity: exploited in the wild (CISA KEV) first, then by EPSS score, then by CVSS score. A CVE listed by CISA is always `critical`.
 
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | `0` | Success |
-| `1` | A finding reached `--fail-on`, or `db update` failed for a source |
-| `2` | Usage error: no command, unknown command or flag, unknown format, severity or language, output file not writable |
+| `1` | A finding reached `--fail-on`; `affected`: the server is affected; `db update`: a source failed |
+| `2` | Usage error: no command, unknown command or flag, unknown format, severity or language, output file not writable, unreadable `--baseline` |
+| `3` | `affected` cannot tell: CVE databases missing for an ecosystem |
 
 `attackscout-agent help`, `--help` and `scan --help` or `db update --help` print the usage, with these codes and examples, on the standard output and exit `0`.
 

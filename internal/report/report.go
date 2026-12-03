@@ -17,6 +17,22 @@ import (
 // only (never in JSON or SARIF); --no-audit-link hides it.
 const AuditURL = "https://attackscout.com/en?utm_source=attackscout-agent&utm_medium=cli&utm_campaign=report"
 
+// MonitorURL is the free account that follows a domain from the outside
+// (alerts when its exposure changes), shown after AuditURL, in the report
+// language. --no-audit-link hides it too.
+var MonitorURL = map[string]string{
+	"en": "https://attackscout.com/en/login?inscription&utm_source=attackscout-agent&utm_medium=cli&utm_campaign=monitor",
+	"fr": "https://attackscout.com/fr/connexion?inscription&utm_source=attackscout-agent&utm_medium=cli&utm_campaign=monitor",
+}
+
+// Monitor returns the monitoring link of a language (English by default).
+func Monitor(lang string) string {
+	if u, ok := MonitorURL[lang]; ok {
+		return u
+	}
+	return MonitorURL["en"]
+}
+
 // maxDeps is the number of plain dependencies listed in the text report.
 const maxDeps = 15
 
@@ -58,6 +74,18 @@ func location(c inventory.Component, lang string) string {
 // Text writes the human report. auditLink adds the invitation to the free
 // external audit at the end.
 func Text(w io.Writer, r scan.Report, version, lang string, auditLink bool) error {
+	return TextWith(w, r, version, lang, TextOptions{AuditLink: auditLink})
+}
+
+// TextOptions changes the human report.
+type TextOptions struct {
+	AuditLink bool // invitation to the free external audit at the end
+	Explain   bool // plain-language explanation under each finding
+}
+
+// TextWith writes the human report with options.
+func TextWith(w io.Writer, r scan.Report, version, lang string, o TextOptions) error {
+	auditLink := o.AuditLink
 	t := func(key string, args ...any) string { return i18n.M(key, args...).Render(lang) }
 	var b strings.Builder
 	fmt.Fprintln(&b, t("report.title", version))
@@ -135,6 +163,17 @@ func Text(w io.Writer, r scan.Report, version, lang string, auditLink bool) erro
 		if f.Vuln != nil && f.Vuln.URL != "" {
 			fmt.Fprintf(&b, "      %s\n", t("report.kv", t("report.advisory"), f.Vuln.URL))
 		}
+		if f.Vuln != nil && f.Vuln.EPSS > 0 {
+			fmt.Fprintf(&b, "      %s\n", t("report.epss", f.Vuln.EPSS*100, f.Vuln.EPSSPercentile*100))
+		}
+		if o.Explain {
+			if e, ok := explain(f, lang); ok {
+				fmt.Fprintf(&b, "      %s\n", t("report.kv", t("report.explain.plain"), e.Plain))
+				fmt.Fprintf(&b, "      %s\n", t("report.kv", t("report.explain.risk"), e.Risk))
+				fmt.Fprintf(&b, "      %s\n", t("report.kv", t("report.explain.action"), e.Action))
+				fmt.Fprintf(&b, "      %s\n", t("report.kv", t("report.explain.guide"), e.Guide))
+			}
+		}
 	}
 	c := Counts(r.Findings)
 	fmt.Fprintf(&b, "\n%s\n", t("report.summary", c["critical"], c["high"], c["medium"], c["low"], c["info"]))
@@ -143,8 +182,18 @@ func Text(w io.Writer, r scan.Report, version, lang string, auditLink bool) erro
 	} else if !r.KEVLoaded {
 		fmt.Fprintf(&b, "%s\n", t("report.kev.missing"))
 	}
+	if r.BaselineHidden > 0 {
+		fmt.Fprintf(&b, "%s\n", t("report.baseline.hidden", r.BaselineHidden))
+	}
+	if r.EPSSFiltered > 0 {
+		fmt.Fprintf(&b, "%s\n", t("report.epss.filtered", r.EPSSFiltered))
+	}
+	if !o.Explain && len(r.Findings) > 0 {
+		fmt.Fprintf(&b, "%s\n", t("report.explain.hint"))
+	}
 	if auditLink {
 		fmt.Fprintf(&b, "\n%s\n%s\n", t("report.external"), AuditURL)
+		fmt.Fprintf(&b, "%s\n%s\n", t("report.monitor"), Monitor(lang))
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
@@ -174,6 +223,12 @@ type jsonFinding struct {
 	Certainty string               `json:"certainty,omitempty"`
 	Component *inventory.Component `json:"component,omitempty"`
 	Vuln      *vulns.Vuln          `json:"vulnerability,omitempty"`
+	Explain   *i18n.Explanation    `json:"explain,omitempty"`
+}
+
+// explain returns the plain-language level of a finding.
+func explain(f scan.Finding, lang string) (i18n.Explanation, bool) {
+	return i18n.Explain(f.ID, f.Vuln != nil && f.Vuln.KEV, lang)
 }
 
 type jsonReport struct {
@@ -195,6 +250,10 @@ type jsonReport struct {
 	ReadErrors  []string        `json:"read_errors,omitempty"`
 	KEVLoaded   bool            `json:"kev_loaded"`
 	Exploited   int             `json:"known_exploited"`
+	EPSSLoaded  bool            `json:"epss_loaded"`
+	EPSSDate    string          `json:"epss_date,omitempty"`
+	Hidden      int             `json:"baseline_hidden,omitempty"`
+	Filtered    int             `json:"epss_filtered,omitempty"`
 }
 
 // JSON writes the machine report.
@@ -203,6 +262,7 @@ func JSON(w io.Writer, r scan.Report, version, lang string) error {
 		NetworkUsed: r.CVEMode == "online", CVEMode: r.CVEMode, EOLDataDate: r.EOLDate,
 		Root: r.Root, Nginx: r.Nginx, Apache: r.Apache, Summary: Counts(r.Findings), Unchecked: r.Unchecked,
 		ReadErrors: r.ReadErrors, KEVLoaded: r.KEVLoaded, Exploited: r.Exploited,
+		EPSSLoaded: r.EPSSLoaded, EPSSDate: r.EPSSDate, Hidden: r.BaselineHidden, Filtered: r.EPSSFiltered,
 		Checks: []jsonCheck{}, Components: []jsonComponent{}, Findings: []jsonFinding{}}
 	for _, c := range r.Checks {
 		out.Checks = append(out.Checks, jsonCheck{ID: c.ID, Name: i18n.M("check." + c.ID).Render(lang), Status: c.Status, Note: c.Note.Render(lang)})
@@ -211,9 +271,13 @@ func JSON(w io.Writer, r scan.Report, version, lang string) error {
 		out.Components = append(out.Components, jsonComponent{Component: it.Component, Certainty: it.Certainty(), CVEStatus: it.CVE, Vulns: it.Vulns})
 	}
 	for _, f := range r.Findings {
-		out.Findings = append(out.Findings, jsonFinding{ID: f.ID, Check: f.Check, Severity: f.Severity.String(),
+		jf := jsonFinding{ID: f.ID, Check: f.Check, Severity: f.Severity.String(),
 			Message: f.Title.Render(lang), Fix: f.Fix.Render(lang), Path: f.Path, Certainty: f.Certainty,
-			Component: f.Component, Vuln: f.Vuln})
+			Component: f.Component, Vuln: f.Vuln}
+		if e, ok := explain(f, lang); ok {
+			jf.Explain = &e
+		}
+		out.Findings = append(out.Findings, jf)
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")

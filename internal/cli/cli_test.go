@@ -3,10 +3,12 @@ package cli
 import (
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"net"
 	"net/http"
@@ -20,6 +22,7 @@ import (
 	"time"
 
 	"github.com/attackscout/attackscout-agent/internal/report"
+	"github.com/attackscout/attackscout-agent/internal/share"
 	"github.com/attackscout/attackscout-agent/internal/vulns"
 )
 
@@ -84,10 +87,13 @@ func localDB(t *testing.T) string {
 
 func testEnv() env {
 	return env{
-		exec:  func(string, ...string) (string, error) { return "", os.ErrNotExist },
-		now:   func() time.Time { return time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC) },
-		goos:  "linux",
-		getwd: func() (string, error) { return "", errors.New("no cwd") },
+		exec:   func(string, ...string) (string, error) { return "", os.ErrNotExist },
+		now:    func() time.Time { return time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC) },
+		goos:   "linux",
+		getwd:  func() (string, error) { return "", errors.New("no cwd") },
+		getenv: func(string) string { return "" },
+		store:  share.Store{Dir: filepath.Join(os.TempDir(), fmt.Sprintf("attackscout-agent-test-%d", os.Getpid()))},
+		send:   func(share.Payload) error { return errors.New("test: send not expected") },
 	}
 }
 
@@ -277,6 +283,9 @@ func TestDBUpdate(t *testing.T) {
 		case r.URL.Path == "/kev":
 			_, _ = w.Write([]byte(`{"vulnerabilities":[{"cveID":"CVE-2021-23337","dateAdded":"2024-01-01","knownRansomwareCampaignUse":"Unknown"}]}`))
 			return
+		case r.URL.Path == "/epss":
+			_, _ = w.Write(epssGz(t))
+			return
 		case strings.HasPrefix(r.URL.Path, "/eol/"):
 			_, _ = w.Write([]byte(`{"result":{"releases":[{"name":"8.3","isEol":false,"eolFrom":"2027-12-31","latest":{"name":"8.3.99"}}]}}`))
 			return
@@ -291,9 +300,9 @@ func TestDBUpdate(t *testing.T) {
 	}))
 	defer srv.Close()
 	old := archiveHost
-	oldKEV, oldEOL := kevURL, eolBase
-	archiveHost, kevURL, eolBase = srv.URL, srv.URL+"/kev", srv.URL+"/eol"
-	defer func() { archiveHost, kevURL, eolBase = old, oldKEV, oldEOL }()
+	oldKEV, oldEOL, oldEPSS := kevURL, eolBase, epssURL
+	archiveHost, kevURL, eolBase, epssURL = srv.URL, srv.URL+"/kev", srv.URL+"/eol", srv.URL+"/epss"
+	defer func() { archiveHost, kevURL, eolBase, epssURL = old, oldKEV, oldEOL, oldEPSS }()
 	dir := t.TempDir()
 	code, out, errs := runT(t, testEnv(), "db", "update", "--db", dir, "--ecosystems", "npm, PyPI,")
 	if code != ExitFindings || !strings.Contains(out, "npm: ") || !strings.Contains(errs, "PyPI: ") {
@@ -310,6 +319,9 @@ func TestDBUpdate(t *testing.T) {
 		t.Fatalf("offline scan after update:\n%s", out)
 	}
 	// the KEV list marks the CVE as exploited, the endoflife.date data is used
+	if !strings.Contains(out, "EPSS: 42.0% chance of exploitation in 30 days (percentile 97)") {
+		t.Fatalf("EPSS not applied:\n%s", out)
+	}
 	if !strings.Contains(out, "EXPLOITED IN THE WILD") || !strings.Contains(out, "1 vulnerabilities are exploited") {
 		t.Fatalf("KEV not applied:\n%s", out)
 	}
@@ -394,10 +406,10 @@ func TestResolveVersion(t *testing.T) {
 		want     string
 	}{
 		{"1.2.3", "v9.9.9", true, "1.2.3"},
-		{"", "v0.2.3", true, "0.2.3"},
+		{"", "v0.2.4", true, "0.2.4"},
 		{"", "(devel)", true, "dev"},
 		{"", "", true, "dev"},
-		{"", "v0.2.3", false, "dev"},
+		{"", "v0.2.4", false, "dev"},
 	} {
 		if got := resolveVersion(tc.set, info(tc.mod, tc.ok)); got != tc.want {
 			t.Errorf("resolveVersion(%q, %q) = %q, want %q", tc.set, tc.mod, got, tc.want)
@@ -447,4 +459,15 @@ func TestSampleReports(t *testing.T) {
 			}
 		}
 	}
+}
+
+func epssGz(t *testing.T) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	zw := gzip.NewWriter(&b)
+	_, _ = zw.Write([]byte("#model_version:v2025.03.14,score_date:2026-11-24T12:55:00Z\ncve,epss,percentile\nCVE-2021-23337,0.42,0.97\nCVE-2000-0001,0.01,0.10\n"))
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
 }

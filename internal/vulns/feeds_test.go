@@ -64,7 +64,7 @@ func TestUpdateFeeds(t *testing.T) {
 	defer srv.Close()
 	dir := t.TempDir()
 	pathOf := func(d, p string) string { return filepath.Join(d, "eol", p+".json") }
-	res := UpdateFeeds(context.Background(), dir, srv.URL+"/kev.json", srv.URL+"/eol/", srv.Client(),
+	res := UpdateFeeds(context.Background(), dir, srv.URL+"/kev.json", "", srv.URL+"/eol/", srv.Client(),
 		map[string]string{"apache": "apache-http-server", "nope": "nope"}, pathOf)
 	if res["CISA KEV"] != nil || res["endoflife.date apache"] != nil || res["endoflife.date nope"] == nil {
 		t.Fatalf("%v", res)
@@ -72,12 +72,12 @@ func TestUpdateFeeds(t *testing.T) {
 	if _, err := os.Stat(pathOf(dir, "apache")); err != nil {
 		t.Fatal(err)
 	}
-	if res = UpdateFeeds(context.Background(), dir, srv.URL+"/missing", srv.URL, srv.Client(), nil, pathOf); res["CISA KEV"] == nil {
+	if res = UpdateFeeds(context.Background(), dir, srv.URL+"/missing", "", srv.URL, srv.Client(), nil, pathOf); res["CISA KEV"] == nil {
 		t.Error("404 KEV accepted")
 	}
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>")) }))
 	defer bad.Close()
-	if res = UpdateFeeds(context.Background(), dir, bad.URL, bad.URL, bad.Client(), nil, pathOf); res["CISA KEV"] == nil {
+	if res = UpdateFeeds(context.Background(), dir, bad.URL, "", bad.URL, bad.Client(), nil, pathOf); res["CISA KEV"] == nil {
 		t.Error("non-JSON KEV accepted")
 	}
 }
