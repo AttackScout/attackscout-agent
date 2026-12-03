@@ -385,7 +385,7 @@ func TestHelp(t *testing.T) {
 			t.Errorf("%v: code %d, stderr %q", args, c, errs)
 		}
 	}
-	for _, want := range []string{"Exit codes:", "  0  success", "  1  scan: a finding reached --fail-on", "  2  usage error", "Examples:"} {
+	for _, want := range []string{"Exit codes:", "  0  success", "  1  scan, diff: a (new) finding reached --fail-on", "  2  usage error", "Examples:"} {
 		if !strings.Contains(usage, want) {
 			t.Errorf("usage does not contain %q", want)
 		}

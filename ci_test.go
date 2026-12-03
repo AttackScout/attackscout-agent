@@ -60,12 +60,14 @@ func TestCIIntegrations(t *testing.T) {
 	}
 }
 
-// changelogVersion returns the version of the first "## x.y.z" title.
+// changelogVersion returns the version of the first "## [x.y.z] - date" title
+// (Keep a Changelog), skipping "## [Unreleased]".
 func changelogVersion(t *testing.T, changelog string) string {
 	t.Helper()
 	for _, line := range strings.Split(changelog, "\n") {
-		if rest, ok := strings.CutPrefix(line, "## "); ok {
-			if v, _, _ := strings.Cut(rest, " "); v != "" {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "## "); ok {
+			v, _, _ := strings.Cut(rest, " ")
+			if v = strings.Trim(v, "[]"); v != "" && v != "Unreleased" {
 				return v
 			}
 		}

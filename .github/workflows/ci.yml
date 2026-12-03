@@ -47,6 +47,17 @@ jobs:
           echo "coverage: ${total}%"
           awk -v t="$total" 'BEGIN { exit (t >= 90) ? 0 : 1 }'
 
+  changelog:
+    # Keep a Changelog format, and the version being released (the one in the
+    # Azure DevOps extension manifest, bumped at each release) has its section.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: CHANGELOG.md has a section for the version in the manifests
+        run: |
+          version=$(grep -o '"version": "[0-9.]*"' ci/azure-devops/extension/vss-extension.json | head -n 1 | cut -d'"' -f4)
+          sh scripts/check-changelog.sh "$version"
+
   lint:
     runs-on: ubuntu-latest
     steps:

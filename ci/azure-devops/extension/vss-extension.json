@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "attackscout-agent",
   "publisher": "AttackScout",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "name": "AttackScout agent",
   "description": "Check a website from the inside in Azure Pipelines: CVEs (OSV) with CISA KEV, end of life, exposed files, permissions and web server configuration. SARIF report for the Scans tab.",
   "public": false,

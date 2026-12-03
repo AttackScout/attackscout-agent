@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/
 - **Nothing is sent by default.** No telemetry, no update check, no call home. Two explicit options use the network (`db update`, `--online`), described in [Network: what leaves the machine](#network-what-leaves-the-machine).
 - **One static binary**, written in Go. No agent, no account, no service to install.
 - **Explained for everyone.** `--explain` adds, under each finding, what is wrong in plain words, the business risk, the first step and a guide: for the developer and for the manager who just became responsible for security.
-- **Prioritised.** CVEs exploited in the wild (CISA KEV) first, then by [EPSS](https://www.first.org/epss/) probability of exploitation and CVSS score. `affected CVE-...` answers "is this server hit by today's CVE?" in one command; `--baseline` shows only what is new since the last scan.
+- **Prioritised.** CVEs exploited in the wild (CISA KEV) first, then by [EPSS](https://www.first.org/epss/) probability of exploitation and CVSS score. `affected CVE-...` answers "is this server hit by today's CVE?" in one command; `--baseline` shows only what is new since the last scan, and `diff` compares two reports (new, fixed, unchanged), with a Markdown output ready for a pull request comment.
 
 It complements [AttackScout](https://attackscout.com/en?utm_source=attackscout-agent&utm_medium=readme&utm_campaign=readme), which audits what the Internet sees of a domain. This tool is separate and free; it is not part of the AttackScout service.
 
@@ -57,13 +57,13 @@ Packages:
 |---|---|
 | Homebrew (macOS, Linux) | `brew install --cask attackscout/tap/attackscout-agent` |
 | Scoop (Windows) | `scoop bucket add attackscout https://github.com/AttackScout/scoop-bucket` then `scoop install attackscout-agent` |
-| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.2.4_amd64.deb` (from the release) |
-| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.2.4-1.x86_64.rpm` (from the release) |
-| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.2.4_x86_64.apk` (from the release) |
+| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.2.5_amd64.deb` (from the release) |
+| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.2.5-1.x86_64.rpm` (from the release) |
+| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.2.5_x86_64.apk` (from the release) |
 | Go 1.26+ | `go install github.com/attackscout/attackscout-agent@latest` |
-| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.2.4` |
+| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.2.5` |
 | winget (Windows) | Coming soon: the package is not yet accepted in `microsoft/winget-pkgs`. Use the script or Scoop meanwhile. |
-| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.2.4`, hook `attackscout-agent` |
+| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.2.5`, hook `attackscout-agent` |
 
 Prebuilt archives for Linux, macOS and Windows (amd64 and arm64) and `checksums.txt` are attached to each [GitHub release](https://github.com/AttackScout/attackscout-agent/releases). Check the install with `attackscout-agent version`. Details, manual install and checksum verification: [install](docs/install.md).
 
@@ -93,12 +93,16 @@ attackscout-agent affected CVE-2024-4577
 # only what is new since a reference report, only CVEs likely to be exploited
 attackscout-agent scan --format json --output baseline.json
 attackscout-agent scan --baseline baseline.json --min-epss 0.1 --fail-on high
+
+# what changed between two reports: new, fixed, unchanged (Markdown for a pull request comment)
+attackscout-agent scan --format json --output now.json
+attackscout-agent diff baseline.json now.json --format markdown --fail-on high
 ```
 
 The real output below comes from running the tool on the fake WordPress site and the nginx configuration in `testdata/` of this repository, on a Windows machine (hence the "not applicable" line for permissions; on Linux they are checked). It is shortened: the list of findings is cut where marked.
 
 ```text
-AttackScout agent 0.2.4 - local scan, read only
+AttackScout agent 0.2.5 - local scan, read only
 Network: nothing was sent
 root: wordpress
 nginx: nginx
@@ -201,14 +205,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AttackScout/attackscout-agent@v0.2.4
+      - uses: AttackScout/attackscout-agent@v0.2.5
         with:
           fail-on: high
 ```
 
 | Platform | How | Guide |
 |---|---|---|
-| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.2.4`, alerts in the Security tab | [GitHub Actions](docs/github-actions.md) |
+| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.2.5`, alerts in the Security tab | [GitHub Actions](docs/github-actions.md) |
 | GitLab CI | `include:` `ci/gitlab/attackscout-agent.gitlab-ci.yml`, SARIF and JSON artifacts | [GitLab CI](docs/gitlab-ci.md) |
 | Azure DevOps | `ci/azure-devops/attackscout-agent.yml` template or the `AttackScoutAgent@0` task | [Azure DevOps](docs/azure-devops.md) |
 | Anything else | `attackscout-agent scan --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
@@ -230,7 +234,7 @@ How this is guaranteed: `nonetwork_test.go` parses every source file and only `i
 
 ### Anonymous statistics (on by default, easy to turn off)
 
-**Not active in 0.2.4: this version never sends anything, whatever you set.** The code is ready and tested; it will be switched on in a later release, once the privacy notice that describes it is published on attackscout.com. This section says now what it will do, so that you can turn it off in advance.
+**Not active in 0.2.5: this version never sends anything, whatever you set.** The code is ready and tested; it will be switched on in a later release, once the privacy notice that describes it is published on attackscout.com. This section says now what it will do, so that you can turn it off in advance.
 
 - **On by default, no question asked.** The first run that shares prints a two-line notice (what is sent, how to turn it off) once; the choice is saved in your user configuration directory (`attackscout-agent/share.json`). A failed send is silent and never changes the exit code.
 - **What is sent, once per scan,** to `https://attackscout.com/api/v1/agent/partage`: agent version, operating system and architecture, command (`scan`, `affected`), duration, CVE mode, names and versions of runtimes, web servers, CMS, frameworks and Terraform, names and versions of dependencies and system packages **that have a public advisory**, finding and CVE identifiers with their severity and KEV flag, the count per severity, the day, and a random identifier renewed every calendar month.
@@ -257,7 +261,7 @@ This one is MIT-licensed, free, and runs locally with no account. It checks the 
 
 ### Does it send my data anywhere?
 
-Nothing about your server in 0.2.4: the default scan makes no network request, and a test fails if it does. From the version that switches anonymous statistics on, each scan sends one anonymous summary (no host name, path or domain) unless you turn it off. `db update` downloads public vulnerability data and sends nothing about your server. `--online` sends package names, versions and ecosystems to api.osv.dev, nothing else. Anonymous statistics: see [anonymous statistics](#anonymous-statistics-on-by-default-easy-to-turn-off), turn them off with `attackscout-agent share off` or `DO_NOT_TRACK=1`.
+Nothing about your server in 0.2.5: the default scan makes no network request, and a test fails if it does. From the version that switches anonymous statistics on, each scan sends one anonymous summary (no host name, path or domain) unless you turn it off. `db update` downloads public vulnerability data and sends nothing about your server. `--online` sends package names, versions and ecosystems to api.osv.dev, nothing else. Anonymous statistics: see [anonymous statistics](#anonymous-statistics-on-by-default-easy-to-turn-off), turn them off with `attackscout-agent share off` or `DO_NOT_TRACK=1`.
 
 ### How do I check for exposed .env, .git or backup files in the web root?
 

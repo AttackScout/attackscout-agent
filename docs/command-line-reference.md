@@ -5,8 +5,9 @@
 ```text
 attackscout-agent scan [flags]       scan the server
 attackscout-agent affected CVE-ID    tell whether this server is affected by one CVE
+attackscout-agent diff OLD NEW       compare two JSON reports: new, fixed and unchanged findings
 attackscout-agent db update [flags]  download the OSV, CISA KEV, EPSS and endoflife.date data (network)
-attackscout-agent share status|on|off  anonymous statistics (on by default once active, not active in 0.2.4)
+attackscout-agent share status|on|off  anonymous statistics (on by default once active, not active in 0.2.5)
 attackscout-agent version            print the version
 attackscout-agent help               print the usage
 ```
@@ -58,13 +59,26 @@ Runs the same inventory as `scan`, then looks for the CVE (or GHSA, or another O
 
 Findings are sorted by severity. Among CVEs of the same severity: exploited in the wild (CISA KEV) first, then by EPSS score, then by CVSS score. A CVE listed by CISA is always `critical`.
 
+## diff
+
+`attackscout-agent diff OLD.json NEW.json` compares two reports written by `scan --format json` on the same server, for example before and after a deployment, or yesterday's nightly scan and today's. A finding is the same in both when its identifier, path, component name and CVE are the same, as for `--baseline`: an upgrade that keeps the same CVE is unchanged, not new. Each list is sorted from the most severe.
+
+| Flag | Meaning |
+|---|---|
+| `--format F` | `text` (default), `json` (`counts`, `new`, `fixed`, `unchanged`) or `markdown` (a table of new and fixed findings, ready for a pull request or merge request comment) |
+| `--fail-on SEV` | Exit `1` when a **new** finding is at least `critical`, `high`, `medium`, `low` or `info` (default `none`) |
+| `--unchanged` | Also list the unchanged findings (text output) |
+| `--lang LANG` | `en` (default) or `fr`; titles keep the language of the reports |
+
+Flags may come before, between or after the two files. `diff` reads two files and makes no network request.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | `0` | Success |
-| `1` | A finding reached `--fail-on`; `affected`: the server is affected; `db update`: a source failed |
-| `2` | Usage error: no command, unknown command or flag, unknown format, severity or language, output file not writable, unreadable `--baseline` |
+| `1` | A finding reached `--fail-on` (`diff`: a new finding); `affected`: the server is affected; `db update`: a source failed |
+| `2` | Usage error: no command, unknown command or flag, unknown format, severity or language, output file not writable, unreadable `--baseline` or `diff` report |
 | `3` | `affected` cannot tell: CVE databases missing for an ecosystem |
 
 `attackscout-agent help`, `--help` and `scan --help` or `db update --help` print the usage, with these codes and examples, on the standard output and exit `0`.

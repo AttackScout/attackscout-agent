@@ -1,12 +1,9 @@
 package report
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 
-	"github.com/attackscout/attackscout-agent/internal/inventory"
 	"github.com/attackscout/attackscout-agent/internal/scan"
 )
 
@@ -34,46 +31,13 @@ func Key(f scan.Finding) string {
 
 // LoadBaseline reads a JSON report written by "scan --format json".
 func LoadBaseline(path string) (Baseline, error) {
-	data, err := os.ReadFile(path)
+	fs, err := LoadReport(path)
 	if err != nil {
-		return nil, err
-	}
-	var r struct {
-		Tool     string `json:"tool"`
-		Findings []struct {
-			ID        string               `json:"id"`
-			Path      string               `json:"path"`
-			Component *inventory.Component `json:"component"`
-			Vuln      *struct {
-				ID      string   `json:"id"`
-				Aliases []string `json:"aliases"`
-			} `json:"vulnerability"`
-		} `json:"findings"`
-	}
-	if err := json.Unmarshal(data, &r); err != nil {
-		return nil, fmt.Errorf("baseline %s: %w", path, err)
-	}
-	if r.Tool != "attackscout-agent" {
-		return nil, fmt.Errorf("baseline %s: not a JSON report of attackscout-agent (scan --format json)", path)
+		return nil, fmt.Errorf("baseline %w", err)
 	}
 	b := Baseline{}
-	for _, f := range r.Findings {
-		comp, vuln := "", ""
-		if f.Component != nil {
-			comp = f.Component.Name
-		}
-		if f.Vuln != nil {
-			vuln = f.Vuln.ID
-			if !strings.HasPrefix(vuln, "CVE-") {
-				for _, a := range f.Vuln.Aliases {
-					if strings.HasPrefix(a, "CVE-") {
-						vuln = a
-						break
-					}
-				}
-			}
-		}
-		b[findingKey(f.ID, f.Path, comp, vuln)] = true
+	for _, f := range fs {
+		b[f.Key()] = true
 	}
 	return b, nil
 }
