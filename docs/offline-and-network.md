@@ -11,7 +11,7 @@
 
 ## Anonymous statistics (on by default, easy to turn off)
 
-**Not active in 0.2.4.** In this version the feature is compiled in but unavailable: nothing is sent, whatever the flags, variables or saved choice. It will be switched on in a later release, after the privacy notice that describes it is published on attackscout.com. Until then, this section documents what it will do.
+**Not active in 0.2.5.** In this version the feature is compiled in but unavailable: nothing is sent, whatever the flags, variables or saved choice. It will be switched on in a later release, after the privacy notice that describes it is published on attackscout.com. Until then, this section documents what it will do.
 
 How the decision is taken, from the strongest rule to the weakest:
 
@@ -25,7 +25,7 @@ What one summary contains (schema 1, one `POST` to `https://attackscout.com/api/
 
 | Field | Example | Note |
 |---|---|---|
-| `agent_version`, `os`, `arch` | `0.2.4`, `linux`, `amd64` | |
+| `agent_version`, `os`, `arch` | `0.2.5`, `linux`, `amd64` | |
 | `command`, `duration_ms`, `cve_mode` | `scan`, `5300`, `offline` | |
 | `date` | `2026-12-02` | the day only |
 | `month_id` | `a1b2c3d4e5f6a7b8` | random, renewed each calendar month, to count distinct installs per month |

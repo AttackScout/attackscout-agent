@@ -96,8 +96,9 @@ const usage = `attackscout-agent checks a website from inside its server. Read o
 Usage:
   attackscout-agent scan [flags]       scan the server
   attackscout-agent affected CVE-ID    tell whether this server is affected by one CVE
+  attackscout-agent diff OLD NEW       compare two JSON reports: new, fixed and unchanged findings
   attackscout-agent db update [flags]  download the OSV, CISA KEV, EPSS and end-of-life data (network)
-  attackscout-agent share status|on|off  anonymous sharing of results (off by default)
+  attackscout-agent share status|on|off  anonymous statistics (not active in this version)
   attackscout-agent version            print the version
   attackscout-agent help               print this help
 
@@ -118,25 +119,32 @@ Scan flags:
   --explain        explain each finding in plain words (risk, first step, guide)
   --baseline FILE  show only the findings absent from FILE, a previous JSON report
   --min-epss P     hide CVEs whose EPSS score is below P (0 to 1); exploited ones stay
-  --share on|off   share an anonymous summary of this run (default: your saved choice, else off)
+  --share on|off   share an anonymous summary of this run (default: your saved choice, else on)
   --share-preview  print on stderr the anonymous summary that would be shared, send nothing
   --db DIR         database directory (default: user cache)
   --quiet          print nothing on stderr except errors
   --verbose        also print every file read on stderr
+
+diff flags (OLD and NEW are reports of "scan --format json"):
+  --format F       text (default), json or markdown (a pull request comment)
+  --fail-on SEV    exit 1 when a new finding is at least critical, high, medium, low or info
+  --unchanged      also list the unchanged findings (text output)
+  --lang LANG      en (default) or fr
 
 db update flags (downloads OSV archives, the CISA KEV list and endoflife.date data):
   --db DIR         database directory (default: user cache)
   --ecosystems L   comma-separated OSV ecosystems (default: npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven
                    and the ecosystem of this system: Debian, Ubuntu, Alpine, Red Hat...)
 
-Anonymous sharing (off unless you say yes; DO_NOT_TRACK=1 or ATTACKSCOUT_SHARE=0
-turn it off for good): agent version, OS, architecture, command, duration, names
+Anonymous statistics (not active in this version; once active, on by default
+with a one-time notice, and "share off", DO_NOT_TRACK=1 or ATTACKSCOUT_SHARE=0
+turn them off for good): agent version, OS, architecture, command, duration, names
 and versions of runtimes, servers and CMS, finding and CVE identifiers with their
 severity. Never a host name, path, domain, IP address or file content.
 
 Exit codes:
   0  success
-  1  scan: a finding reached --fail-on; affected: the server is affected;
+  1  scan, diff: a (new) finding reached --fail-on; affected: the server is affected;
      db update: a source could not be downloaded
   2  usage error (command, flag, format, severity, language), or the report
      could not be written
@@ -151,6 +159,7 @@ Examples:
   attackscout-agent affected CVE-2024-4577
   attackscout-agent scan --format json --output base.json   # then, later:
   attackscout-agent scan --baseline base.json --fail-on high
+  attackscout-agent diff base.json now.json --format markdown
 `
 
 // Run executes the command line and returns the exit code.
@@ -168,6 +177,8 @@ func run(args []string, stdout, stderr io.Writer, e env) int {
 		return runScan(args[1:], stdout, stderr, e)
 	case "affected":
 		return runAffected(args[1:], stdout, stderr, e)
+	case "diff":
+		return runDiff(args[1:], stdout, stderr, e)
 	case "share":
 		return runShare(args[1:], stdout, stderr, e)
 	case "db":

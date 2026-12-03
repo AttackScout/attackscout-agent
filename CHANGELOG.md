@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.5 - 2026-12-04
+
+### Added
+
+- `diff OLD.json NEW.json`: compares two JSON reports of the same server and lists the new, fixed and unchanged findings, the most severe first. `--format text|json|markdown` (Markdown: a table ready for a pull request comment), `--fail-on` on the new findings only, `--unchanged`, `--lang en|fr`. Same matching as `--baseline`: an upgrade that keeps the CVE is not new.
+
+### Changed
+
+- Built-in help: the anonymous statistics are described as they will work once active (on by default, one-time notice, `share off` or `DO_NOT_TRACK=1` to turn them off). Still not active: nothing is sent.
+
 ## 0.2.4 - 2026-12-03
 
 ### Added

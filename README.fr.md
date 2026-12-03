@@ -19,7 +19,7 @@ curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/
 - **Rien n'est envoyé par défaut.** Ni télémétrie, ni vérification de mise à jour. Deux options explicites utilisent le réseau (`db update`, `--online`), décrites dans [Réseau : ce qui sort de la machine](#réseau--ce-qui-sort-de-la-machine).
 - **Un seul binaire statique**, écrit en Go. Pas d'agent, pas de compte, pas de service à installer.
 - **Expliqué pour tous.** `--explain` ajoute sous chaque constat ce qui pèche en mots simples, le risque pour l'activité, la première action et un guide : pour le développeur, et pour le dirigeant devenu responsable de la sécurité du jour au lendemain.
-- **Priorisé.** Les CVE exploitées activement (liste KEV de la CISA) d'abord, puis par probabilité d'exploitation [EPSS](https://www.first.org/epss/) et score CVSS. `affected CVE-...` répond en une commande à « ce serveur est-il touché par la CVE du jour ? » ; `--baseline` n'affiche que ce qui est nouveau depuis la dernière analyse.
+- **Priorisé.** Les CVE exploitées activement (liste KEV de la CISA) d'abord, puis par probabilité d'exploitation [EPSS](https://www.first.org/epss/) et score CVSS. `affected CVE-...` répond en une commande à « ce serveur est-il touché par la CVE du jour ? » ; `--baseline` n'affiche que ce qui est nouveau depuis la dernière analyse, et `diff` compare deux rapports (nouveaux, corrigés, inchangés), avec une sortie Markdown prête pour un commentaire de pull request.
 
 Il complète [AttackScout](https://attackscout.com/fr?utm_source=attackscout-agent&utm_medium=readme&utm_campaign=readme), qui audite ce qu'Internet voit d'un domaine. Cet outil est à part et gratuit ; il ne fait pas partie du service AttackScout.
 
@@ -55,13 +55,13 @@ Paquets :
 |---|---|
 | Homebrew (macOS, Linux) | `brew install --cask attackscout/tap/attackscout-agent` |
 | Scoop (Windows) | `scoop bucket add attackscout https://github.com/AttackScout/scoop-bucket` puis `scoop install attackscout-agent` |
-| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.2.4_amd64.deb` (joint à la version) |
-| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.2.4-1.x86_64.rpm` (joint à la version) |
-| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.2.4_x86_64.apk` (joint à la version) |
+| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.2.5_amd64.deb` (joint à la version) |
+| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.2.5-1.x86_64.rpm` (joint à la version) |
+| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.2.5_x86_64.apk` (joint à la version) |
 | Go 1.26+ | `go install github.com/attackscout/attackscout-agent@latest` |
-| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.2.4` |
+| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.2.5` |
 | winget (Windows) | Bientôt : le paquet n'est pas encore accepté dans `microsoft/winget-pkgs`. En attendant, utilisez le script ou Scoop. |
-| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.2.4`, crochet `attackscout-agent` |
+| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.2.5`, crochet `attackscout-agent` |
 
 Des archives pour Linux, macOS et Windows (amd64 et arm64) et `checksums.txt` sont jointes à chaque [version GitHub](https://github.com/AttackScout/attackscout-agent/releases). Vérifiez l'installation avec `attackscout-agent version`. Détails, installation manuelle et vérification des sommes (en anglais) : [install](docs/install.md).
 
@@ -91,12 +91,16 @@ attackscout-agent affected CVE-2024-4577 --lang fr
 # seulement ce qui est nouveau depuis un rapport de référence, seulement les CVE probablement exploitées
 attackscout-agent scan --format json --output reference.json
 attackscout-agent scan --baseline reference.json --min-epss 0.1 --fail-on high
+
+# ce qui a changé entre deux rapports : nouveaux, corrigés, inchangés (Markdown pour un commentaire de pull request)
+attackscout-agent scan --format json --output maintenant.json
+attackscout-agent diff reference.json maintenant.json --format markdown --fail-on high --lang fr
 ```
 
 La sortie ci-dessous est réelle : elle vient de l'outil lancé sur le faux site WordPress et la configuration nginx du dossier `testdata/` de ce dépôt, sur une machine Windows (d'où la ligne « non applicable » pour les droits ; sous Linux ils sont contrôlés). Elle est abrégée : la liste des constats est coupée là où c'est indiqué.
 
 ```text
-AttackScout agent 0.2.4 - analyse locale, en lecture seule
+AttackScout agent 0.2.5 - analyse locale, en lecture seule
 Réseau : rien n'a été envoyé
 root: wordpress
 nginx: nginx
@@ -199,7 +203,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AttackScout/attackscout-agent@v0.2.4
+      - uses: AttackScout/attackscout-agent@v0.2.5
         with:
           fail-on: high
           args: --lang fr
@@ -207,7 +211,7 @@ jobs:
 
 | Plateforme | Comment | Guide (en anglais) |
 |---|---|---|
-| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.2.4`, alertes dans l'onglet Sécurité | [GitHub Actions](docs/github-actions.md) |
+| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.2.5`, alertes dans l'onglet Sécurité | [GitHub Actions](docs/github-actions.md) |
 | GitLab CI | `include:` de `ci/gitlab/attackscout-agent.gitlab-ci.yml`, artefacts SARIF et JSON | [GitLab CI](docs/gitlab-ci.md) |
 | Azure DevOps | modèle `ci/azure-devops/attackscout-agent.yml` ou tâche `AttackScoutAgent@0` | [Azure DevOps](docs/azure-devops.md) |
 | Autre | `attackscout-agent scan --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
@@ -229,7 +233,7 @@ Comment c'est garanti : `nonetwork_test.go` analyse chaque fichier source et seu
 
 ### Statistiques anonymes (actives par défaut, faciles à couper)
 
-**Inactif en 0.2.4 : cette version n'envoie jamais rien, quel que soit le réglage.** Le code est prêt et testé ; il sera activé dans une version ultérieure, une fois publiée sur attackscout.com la politique de confidentialité qui le décrit. Cette section dit dès maintenant ce qu'il fera, pour que vous puissiez le couper à l'avance.
+**Inactif en 0.2.5 : cette version n'envoie jamais rien, quel que soit le réglage.** Le code est prêt et testé ; il sera activé dans une version ultérieure, une fois publiée sur attackscout.com la politique de confidentialité qui le décrit. Cette section dit dès maintenant ce qu'il fera, pour que vous puissiez le couper à l'avance.
 
 - **Actif par défaut, sans question.** La première exécution qui partage affiche une fois un avis de deux lignes (ce qui est envoyé, comment le couper) ; le choix est enregistré dans le répertoire de configuration de l'utilisateur (`attackscout-agent/share.json`). Un envoi raté est silencieux et ne change jamais le code de sortie.
 - **Ce qui est envoyé, une fois par analyse,** à `https://attackscout.com/api/v1/agent/partage` : version de l'agent, système et architecture, commande (`scan`, `affected`), durée, mode CVE, noms et versions des environnements d'exécution, serveurs web, CMS, frameworks et Terraform, noms et versions des dépendances et paquets système **qui ont un avis public**, identifiants des constats et des CVE avec leur gravité et le drapeau KEV, le nombre par gravité, le jour, et un identifiant aléatoire renouvelé chaque mois calendaire.
@@ -256,7 +260,7 @@ Celui-ci est sous licence MIT, gratuit, et s'exécute en local sans compte. Il n
 
 ### Envoie-t-il mes données quelque part ?
 
-Rien sur votre serveur en 0.2.4 : l'analyse par défaut ne fait aucune requête réseau, et un test échoue si elle en fait. À partir de la version qui active les statistiques anonymes, chaque analyse envoie un résumé anonyme (ni nom d'hôte, ni chemin, ni domaine), sauf si vous le coupez. `db update` télécharge des données publiques de vulnérabilités et n'envoie rien sur votre serveur. `--online` envoie à api.osv.dev des noms de paquets, des versions et des écosystèmes, rien d'autre. Statistiques anonymes : voir [statistiques anonymes](#statistiques-anonymes-actives-par-défaut-faciles-à-couper), à couper avec `attackscout-agent share off` ou `DO_NOT_TRACK=1`.
+Rien sur votre serveur en 0.2.5 : l'analyse par défaut ne fait aucune requête réseau, et un test échoue si elle en fait. À partir de la version qui active les statistiques anonymes, chaque analyse envoie un résumé anonyme (ni nom d'hôte, ni chemin, ni domaine), sauf si vous le coupez. `db update` télécharge des données publiques de vulnérabilités et n'envoie rien sur votre serveur. `--online` envoie à api.osv.dev des noms de paquets, des versions et des écosystèmes, rien d'autre. Statistiques anonymes : voir [statistiques anonymes](#statistiques-anonymes-actives-par-défaut-faciles-à-couper), à couper avec `attackscout-agent share off` ou `DO_NOT_TRACK=1`.
 
 ### Comment repérer des fichiers .env, .git ou de sauvegarde exposés dans la racine web ?
 
