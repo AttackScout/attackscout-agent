@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"time"
 
 	"github.com/attackscout/attackscout-agent/internal/scan"
@@ -29,11 +30,9 @@ func shareRun(rep scan.Report, command string, d time.Duration, flag string, pre
 		}
 		return
 	}
-	out := stderr
-	if quiet {
-		out = nil
-	}
-	on := share.Decide(share.Decision{Flag: flag, Getenv: e.getenv, Store: e.store, Out: out, Lang: lang, Now: e.now()})
+	interactive := !quiet && e.interactive != nil && e.interactive()
+	on := share.Decide(share.Decision{Flag: flag, Getenv: e.getenv, Store: e.store, Interactive: interactive,
+		In: e.stdin, Out: stderr, Lang: lang, Now: e.now()})
 	if !on {
 		if flag == "on" && !share.Available && !quiet {
 			_, _ = fmt.Fprintln(stderr, "--share on: anonymous sharing is not available in this version, nothing was sent.")
@@ -45,6 +44,18 @@ func shareRun(rep scan.Report, command string, d time.Duration, flag string, pre
 	if err := e.send(p); err != nil && flag == "on" && !quiet {
 		_, _ = fmt.Fprintf(stderr, "anonymous summary not sent: %v\n", err)
 	}
+}
+
+// isTerminal tells whether standard input and standard error are both a
+// terminal (character device), where the sharing question may be asked.
+func isTerminal() bool {
+	for _, f := range []*os.File{os.Stdin, os.Stderr} {
+		st, err := f.Stat()
+		if err != nil || st.Mode()&os.ModeCharDevice == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // runShare shows or changes the saved choice.
@@ -70,7 +81,7 @@ func runShare(args []string, stdout, stderr io.Writer, e env) int {
 		_, _ = fmt.Fprintf(stdout, "anonymous sharing: %s (saved in %s)\n", cmd, e.store.Dir)
 		return ExitOK
 	case "status":
-		state := "on (default)"
+		state := "off (not asked yet: the first interactive run asks)"
 		if c, ok := e.store.Load(); ok {
 			state = c.Share + " (saved on " + c.Asked + ")"
 		}
@@ -90,7 +101,7 @@ func runShare(args []string, stdout, stderr io.Writer, e env) int {
 	return ExitUsage
 }
 
-const shareDetails = `What is shared by default (one summary per scan, to ` + share.Endpoint + `):
+const shareDetails = `What is shared, only with your consent (one summary per scan, to ` + share.Endpoint + `):
   - agent version, operating system, architecture, command, duration, CVE mode
   - names and versions of runtimes, web servers, CMS, frameworks and Terraform
   - names and versions of dependencies and system packages that have a public advisory
@@ -99,6 +110,8 @@ const shareDetails = `What is shared by default (one summary per scan, to ` + sh
 Never shared: host name, path, domain, IP address (not stored by the server),
 file contents, user names, private package names, any lasting identifier.
 
-Turn it off: attackscout-agent share off, --share off, ATTACKSCOUT_SHARE=0 or DO_NOT_TRACK=1.
+Turn it on: answer yes to the question, attackscout-agent share on, --share on or ATTACKSCOUT_SHARE=1.
+Turn it off: attackscout-agent share off, --share off, ATTACKSCOUT_SHARE=0 or DO_NOT_TRACK=1
+(DO_NOT_TRACK=1 and ATTACKSCOUT_SHARE=0 always win).
 See exactly what would be sent: attackscout-agent scan --share-preview
 `

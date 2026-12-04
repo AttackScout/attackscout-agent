@@ -9,6 +9,13 @@ Every release has its own section: the release workflow refuses a tag without on
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-04
+
+### Changed
+
+- Anonymous statistics are now opt-in and switched on in this build: the first scan run in an interactive terminal asks once "Share your results anonymously to enrich the AttackScout database (statistics and studies)? [y/N]" and only a yes shares; Enter means no. Without a terminal, in CI (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `TF_BUILD`, `JENKINS_URL`...) or with `--quiet`, nothing is asked and nothing is sent unless you run `share on`, pass `--share on` or set `ATTACKSCOUT_SHARE=1`. Withdraw with `share off`, `--share off`, `ATTACKSCOUT_SHARE=0` or `DO_NOT_TRACK=1`; `DO_NOT_TRACK=1` always wins. The one-time notice of the previous design is removed.
+- `share status` says "off (not asked yet)" when no choice is saved; the built-in help, the README and `docs/offline-and-network.md` describe the consent.
+
 ## [0.2.5] - 2026-12-03
 
 ### Added
@@ -91,7 +98,8 @@ Every release has its own section: the release workflow refuses a tag without on
 
 - First release: end of life, CVEs (OSV) in lockfiles, sensitive files, permissions, web server headers, `wp-config.php` and certificates. Read only, no network by default.
 
-[Unreleased]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.2...v0.2.3

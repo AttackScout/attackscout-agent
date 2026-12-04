@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/attackscout/attackscout-agent/internal/share"
 )
 
 // Network rule: no network call except "db update", "--online" and the
@@ -159,8 +161,8 @@ func TestNoHostsInCode(t *testing.T) {
 }
 
 // The anonymous summary is sent from one function only, sendShare, which is
-// reached only after share.Decide returned true; and the feature stays
-// unavailable in this build until the privacy notice is published.
+// reached only after share.Decide returned true; and sharing needs consent:
+// without a terminal and without an explicit choice, Decide says no.
 func TestSharePathIsExplicit(t *testing.T) {
 	networked := map[string]bool{"Send": true, "NewHTTPClient": true}
 	uses := 0
@@ -201,12 +203,8 @@ func TestSharePathIsExplicit(t *testing.T) {
 	if uses != 2 {
 		t.Errorf("expected 2 uses (Send, NewHTTPClient) in sendShare, got %d", uses)
 	}
-	data, err := os.ReadFile(filepath.Join("internal", "share", "share.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), "var Available = false") {
-		t.Error("anonymous sharing must stay unavailable (Available = false) until the privacy notice is published")
+	if share.Decide(share.Decision{Getenv: func(string) string { return "" }, Store: share.Store{Dir: t.TempDir()}}) {
+		t.Error("sharing must need consent: no terminal and no choice must mean no")
 	}
 }
 

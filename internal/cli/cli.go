@@ -72,11 +72,16 @@ type env struct {
 	getenv share.Env
 	store  share.Store
 	send   func(share.Payload) error
+	stdin  io.Reader
+	// interactive tells whether standard input and error are a terminal,
+	// where the sharing question may be asked.
+	interactive func() bool
 }
 
 func defaultEnv() env {
 	e := env{exec: inventory.LocalExec, now: time.Now, goos: runtime.GOOS, getwd: os.Getwd,
-		getenv: os.Getenv, store: share.DefaultStore(), send: sendShare}
+		getenv: os.Getenv, store: share.DefaultStore(), send: sendShare,
+		stdin: os.Stdin, interactive: isTerminal}
 	if e.goos == "windows" {
 		e.nginx = []string{`C:\nginx\conf`}
 		e.apache = []string{`C:\Apache24\conf`}
@@ -98,7 +103,7 @@ Usage:
   attackscout-agent affected CVE-ID    tell whether this server is affected by one CVE
   attackscout-agent diff OLD NEW       compare two JSON reports: new, fixed and unchanged findings
   attackscout-agent db update [flags]  download the OSV, CISA KEV, EPSS and end-of-life data (network)
-  attackscout-agent share status|on|off  anonymous statistics (not active in this version)
+  attackscout-agent share status|on|off  anonymous statistics, only with your consent
   attackscout-agent version            print the version
   attackscout-agent help               print this help
 
@@ -119,7 +124,7 @@ Scan flags:
   --explain        explain each finding in plain words (risk, first step, guide)
   --baseline FILE  show only the findings absent from FILE, a previous JSON report
   --min-epss P     hide CVEs whose EPSS score is below P (0 to 1); exploited ones stay
-  --share on|off   share an anonymous summary of this run (default: your saved choice, else on)
+  --share on|off   share an anonymous summary of this run (default: your saved answer, else off)
   --share-preview  print on stderr the anonymous summary that would be shared, send nothing
   --db DIR         database directory (default: user cache)
   --quiet          print nothing on stderr except errors
@@ -136,11 +141,13 @@ db update flags (downloads OSV archives, the CISA KEV list and endoflife.date da
   --ecosystems L   comma-separated OSV ecosystems (default: npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven
                    and the ecosystem of this system: Debian, Ubuntu, Alpine, Red Hat...)
 
-Anonymous statistics (not active in this version; once active, on by default
-with a one-time notice, and "share off", DO_NOT_TRACK=1 or ATTACKSCOUT_SHARE=0
-turn them off for good): agent version, OS, architecture, command, duration, names
-and versions of runtimes, servers and CMS, finding and CVE identifiers with their
-severity. Never a host name, path, domain, IP address or file content.
+Anonymous statistics, only with your consent: the first interactive run asks
+once (Enter means no); without a terminal, in CI or with --quiet nothing is sent
+unless you run "share on" or set ATTACKSCOUT_SHARE=1. "share off", DO_NOT_TRACK=1
+or ATTACKSCOUT_SHARE=0 withdraw it. Sent: agent version, OS, architecture,
+command, duration, names and versions of runtimes, servers and CMS, finding and
+CVE identifiers with their severity. Never a host name, path, domain, IP address
+or file content.
 
 Exit codes:
   0  success
