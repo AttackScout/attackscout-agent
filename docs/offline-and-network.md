@@ -9,23 +9,22 @@
 | `attackscout-agent db update` | `osv-vulnerabilities.storage.googleapis.com`, `www.cisa.gov`, `epss.empiricalsecurity.com`, `endoflife.date` | Nothing about your server: it downloads the public OSV archives (`all.zip`) of each ecosystem, the CISA Known Exploited Vulnerabilities list, the FIRST EPSS scores and the endoflife.date data of each product into the user cache directory. An OSV archive whose checksum has not changed is not downloaded again |
 | `attackscout-agent scan --online` | `api.osv.dev` | The name, version and ecosystem of each package, then the identifiers of matching vulnerabilities. No path, file name, host name or domain name. Local npm packages (`file:` links) are not sent |
 
-## Anonymous statistics (on by default, easy to turn off)
+## Anonymous statistics (only with your consent)
 
-**Not active in 0.2.5.** In this version the feature is compiled in but unavailable: nothing is sent, whatever the flags, variables or saved choice. It will be switched on in a later release, after the privacy notice that describes it is published on attackscout.com. Until then, this section documents what it will do.
+Sharing is off until you agree. How the decision is taken, from the strongest rule to the weakest:
 
-How the decision is taken, from the strongest rule to the weakest:
-
-1. `DO_NOT_TRACK=1` or `ATTACKSCOUT_SHARE=0`: never.
+1. `DO_NOT_TRACK=1` or `ATTACKSCOUT_SHARE=0`: never, even with `--share on`.
 2. `--share on` or `--share off`: for this run.
 3. `ATTACKSCOUT_SHARE=1`: yes.
-4. The saved choice (`attackscout-agent share on|off`).
-5. Otherwise **on**, in a terminal, in CI or in cron alike. The first such run prints a two-line notice on stderr (not in `--quiet`) and saves "on", so the notice is shown once per user. No question is asked.
+4. The saved choice (`attackscout-agent share on|off`, or your answer to the question).
+5. Otherwise, in an interactive terminal (standard input and error are a terminal, not CI, not `--quiet`): the question is asked once, "Share your results anonymously to enrich the AttackScout database (statistics and studies)? [y/N]". Only `y`/`yes` (`o`/`oui` in French) shares; Enter or any other answer means no. The answer is saved and not asked again. Closed input (no answer at all) means no and is not saved.
+6. Otherwise (no terminal, CI, cron, `--quiet`): **no**, nothing is asked, nothing is saved, nothing is sent.
 
 What one summary contains (schema 1, one `POST` to `https://attackscout.com/api/v1/agent/partage` per `scan` or `affected`, 5 second timeout, never retried, silent on failure unless `--share on`, never changes the exit code):
 
 | Field | Example | Note |
 |---|---|---|
-| `agent_version`, `os`, `arch` | `0.2.5`, `linux`, `amd64` | |
+| `agent_version`, `os`, `arch` | `0.2.6`, `linux`, `amd64` | |
 | `command`, `duration_ms`, `cve_mode` | `scan`, `5300`, `offline` | |
 | `date` | `2026-12-02` | the day only |
 | `month_id` | `a1b2c3d4e5f6a7b8` | random, renewed each calendar month, to count distinct installs per month |
@@ -35,7 +34,7 @@ What one summary contains (schema 1, one `POST` to `https://attackscout.com/api/
 
 Never sent: host name, paths, file names, domain, IP address, file contents, user names, private package names, any identifier lasting more than a month. On the server side, the address is used only to limit the rate and is not written to the database or the access logs; only daily totals are kept (launches per version and system, technologies, CVEs, distinct monthly identifiers deleted after 40 days).
 
-`attackscout-agent scan --share-preview` prints the exact summary and sends nothing. `attackscout-agent share status` shows the choice; `share off` turns it off for good. In CI, set `DO_NOT_TRACK=1` or `ATTACKSCOUT_SHARE=0` in the job environment.
+`attackscout-agent scan --share-preview` prints the exact summary and sends nothing. `attackscout-agent share status` shows the choice; `share off` withdraws your consent for good. In CI nothing is sent unless you set `ATTACKSCOUT_SHARE=1` or pass `--share on`.
 
 ## Offline workflow
 

@@ -57,13 +57,13 @@ Packages:
 |---|---|
 | Homebrew (macOS, Linux) | `brew install --cask attackscout/tap/attackscout-agent` |
 | Scoop (Windows) | `scoop bucket add attackscout https://github.com/AttackScout/scoop-bucket` then `scoop install attackscout-agent` |
-| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.2.5_amd64.deb` (from the release) |
-| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.2.5-1.x86_64.rpm` (from the release) |
-| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.2.5_x86_64.apk` (from the release) |
+| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.2.6_amd64.deb` (from the release) |
+| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.2.6-1.x86_64.rpm` (from the release) |
+| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.2.6_x86_64.apk` (from the release) |
 | Go 1.26+ | `go install github.com/attackscout/attackscout-agent@latest` |
-| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.2.5` |
+| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.2.6` |
 | winget (Windows) | Coming soon: the package is not yet accepted in `microsoft/winget-pkgs`. Use the script or Scoop meanwhile. |
-| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.2.5`, hook `attackscout-agent` |
+| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.2.6`, hook `attackscout-agent` |
 
 Prebuilt archives for Linux, macOS and Windows (amd64 and arm64) and `checksums.txt` are attached to each [GitHub release](https://github.com/AttackScout/attackscout-agent/releases). Check the install with `attackscout-agent version`. Details, manual install and checksum verification: [install](docs/install.md).
 
@@ -102,7 +102,7 @@ attackscout-agent diff baseline.json now.json --format markdown --fail-on high
 The real output below comes from running the tool on the fake WordPress site and the nginx configuration in `testdata/` of this repository, on a Windows machine (hence the "not applicable" line for permissions; on Linux they are checked). It is shortened: the list of findings is cut where marked.
 
 ```text
-AttackScout agent 0.2.5 - local scan, read only
+AttackScout agent 0.2.6 - local scan, read only
 Network: nothing was sent
 root: wordpress
 nginx: nginx
@@ -181,7 +181,7 @@ It reads certificate **files** on disk. It does not open a connection to your si
 | `--explain` | Under each finding: what is wrong in plain words, the risk, the first step and who to tell, and a guide. Always present in JSON (`explain`) |
 | `--baseline FILE` | Show only the findings absent from `FILE`, a previous `--format json` report. `--fail-on` then applies to new findings only |
 | `--min-epss P` | Hide CVEs whose EPSS score is below `P` (0 to 1, for example `0.1`). CVEs exploited in the wild are always shown |
-| `--share on\|off` | Anonymous sharing for this run (see [anonymous statistics](#anonymous-statistics-on-by-default-easy-to-turn-off)) |
+| `--share on\|off` | Anonymous sharing for this run (see [anonymous statistics](#anonymous-statistics-only-with-your-consent)) |
 | `--share-preview` | Print on stderr the exact anonymous summary that would be shared; send nothing |
 | `--quiet`, `--verbose` | Progress on stderr: nothing but errors, or every file read |
 
@@ -205,14 +205,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AttackScout/attackscout-agent@v0.2.5
+      - uses: AttackScout/attackscout-agent@v0.2.6
         with:
           fail-on: high
 ```
 
 | Platform | How | Guide |
 |---|---|---|
-| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.2.5`, alerts in the Security tab | [GitHub Actions](docs/github-actions.md) |
+| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.2.6`, alerts in the Security tab | [GitHub Actions](docs/github-actions.md) |
 | GitLab CI | `include:` `ci/gitlab/attackscout-agent.gitlab-ci.yml`, SARIF and JSON artifacts | [GitLab CI](docs/gitlab-ci.md) |
 | Azure DevOps | `ci/azure-devops/attackscout-agent.yml` template or the `AttackScoutAgent@0` task | [Azure DevOps](docs/azure-devops.md) |
 | Anything else | `attackscout-agent scan --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
@@ -232,18 +232,17 @@ Without a local database and without `--online`, the report says "CVEs not check
 
 How this is guaranteed: `nonetwork_test.go` parses every source file and only `internal/vulns` (and `internal/share`, below) may import a networking package; `TestDefaultScanUsesNoNetwork` runs a full default scan with a guard on `http.DefaultTransport` and fails on any request. Details: [network and offline use](docs/offline-and-network.md).
 
-### Anonymous statistics (on by default, easy to turn off)
+### Anonymous statistics (only with your consent)
 
-**Not active in 0.2.5: this version never sends anything, whatever you set.** The code is ready and tested; it will be switched on in a later release, once the privacy notice that describes it is published on attackscout.com. This section says now what it will do, so that you can turn it off in advance.
+**Off unless you say yes.** The first time you run a scan in a terminal, the agent asks once: "Share your results anonymously to enrich the AttackScout database (statistics and studies)? [y/N]". Only `y` or `yes` turns sharing on; Enter or anything else means no. Your answer is saved in your user configuration directory (`attackscout-agent/share.json`) and the question is not asked again. Without a terminal (CI, cron, pipes) or with `--quiet`, no question is asked and **nothing is sent** unless you turned sharing on yourself (`attackscout-agent share on`, `--share on` or `ATTACKSCOUT_SHARE=1`).
 
-- **On by default, no question asked.** The first run that shares prints a two-line notice (what is sent, how to turn it off) once; the choice is saved in your user configuration directory (`attackscout-agent/share.json`). A failed send is silent and never changes the exit code.
 - **What is sent, once per scan,** to `https://attackscout.com/api/v1/agent/partage`: agent version, operating system and architecture, command (`scan`, `affected`), duration, CVE mode, names and versions of runtimes, web servers, CMS, frameworks and Terraform, names and versions of dependencies and system packages **that have a public advisory**, finding and CVE identifiers with their severity and KEV flag, the count per severity, the day, and a random identifier renewed every calendar month.
 - **Never sent:** host name, paths, file names, domain, IP address (the server does not store it), file contents, user names, private package names, or any identifier that lasts more than a month. The server keeps daily totals only, not the summaries.
 - **See it:** `attackscout-agent scan --share-preview` prints the exact summary on stderr and sends nothing.
-- **Turn it off:** `attackscout-agent share off`, `--share off` for one run, `ATTACKSCOUT_SHARE=0`, or `DO_NOT_TRACK=1` (both win over everything else). `attackscout-agent share status` shows the current choice.
-- **Why:** to publish open statistics (which versions and CVEs are really out there) and to learn which checks matter.
+- **Withdraw at any time:** `attackscout-agent share off`, `--share off` for one run, `ATTACKSCOUT_SHARE=0`, or `DO_NOT_TRACK=1` (both win over everything else, including `--share on`). `attackscout-agent share status` shows the current choice. A failed send is silent and never changes the exit code.
+- **Why:** to publish open statistics (which versions and CVEs are really out there) and to learn which checks matter. The privacy notice on attackscout.com describes the processing (consent, GDPR art. 6.1.a).
 
-`TestSharePathIsExplicit` checks that only one function can send the summary and that the feature stays unavailable in this build.
+`TestSharePathIsExplicit` checks that only one function can send the summary and that, without a terminal and without a choice, nothing is sent.
 
 ## FAQ
 
@@ -261,7 +260,7 @@ This one is MIT-licensed, free, and runs locally with no account. It checks the 
 
 ### Does it send my data anywhere?
 
-Nothing about your server in 0.2.5: the default scan makes no network request, and a test fails if it does. From the version that switches anonymous statistics on, each scan sends one anonymous summary (no host name, path or domain) unless you turn it off. `db update` downloads public vulnerability data and sends nothing about your server. `--online` sends package names, versions and ecosystems to api.osv.dev, nothing else. Anonymous statistics: see [anonymous statistics](#anonymous-statistics-on-by-default-easy-to-turn-off), turn them off with `attackscout-agent share off` or `DO_NOT_TRACK=1`.
+Nothing about your server unless you agree: the default scan makes no network request, and a test fails if it does. If you answer yes to the anonymous statistics question (or run `share on`), each scan sends one anonymous summary (no host name, path or domain). `db update` downloads public vulnerability data and sends nothing about your server. `--online` sends package names, versions and ecosystems to api.osv.dev, nothing else. Anonymous statistics: see [anonymous statistics](#anonymous-statistics-only-with-your-consent), withdraw with `attackscout-agent share off` or `DO_NOT_TRACK=1`.
 
 ### How do I check for exposed .env, .git or backup files in the web root?
 

@@ -73,7 +73,7 @@ function split(s) {
 }
 
 async function main() {
-  const version = input("version", "0.2.5").replace(/^v/, "");
+  const version = input("version", "0.2.6").replace(/^v/, "");
   const target = input("path", process.env.BUILD_SOURCESDIRECTORY || ".");
   const failOn = input("failOn", "high");
   const extra = split(input("args", ""));

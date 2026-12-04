@@ -142,19 +142,20 @@ func TestMinEPSS(t *testing.T) {
 }
 
 func TestShareUnavailable(t *testing.T) {
-	if share.Available {
-		t.Fatal("sharing must stay unavailable in this version")
-	}
+	share.Available = false
+	defer func() { share.Available = true }()
 	e := envWithStore(t)
 	sent := 0
 	e.send = func(share.Payload) error { sent++; return nil }
+	e.interactive, e.stdin = func() bool { return true }, strings.NewReader("y\n")
 	code, _, errs := runT(t, e, "scan", "--project", npmOnly(t), "--share", "on")
 	if code != ExitOK || sent != 0 || !strings.Contains(errs, "not available in this version") {
 		t.Fatalf("%d sent=%d %q", code, sent, errs)
 	}
-	// no notice while unavailable
-	if strings.Contains(errs, "Anonymous statistics are on") {
-		t.Fatal("notice printed while unavailable")
+	// no question while unavailable
+	_, _, errs = runT(t, e, "scan", "--project", npmOnly(t))
+	if strings.Contains(errs, "Share your results") || sent != 0 {
+		t.Fatal("question asked while unavailable")
 	}
 	_, _, errs = runT(t, e, "scan", "--project", npmOnly(t), "--share-preview")
 	if !strings.Contains(errs, `"schema": 1`) || strings.Contains(errs, npmOnly(t)) || sent != 0 {
@@ -168,10 +169,11 @@ func TestShareUnavailable(t *testing.T) {
 func TestShareCommand(t *testing.T) {
 	e := envWithStore(t)
 	code, out, _ := runT(t, e, "share")
-	if code != ExitOK || !strings.Contains(out, "on (default)") || !strings.Contains(out, "Never shared: host name") {
+	if code != ExitOK || !strings.Contains(out, "off (not asked yet") || !strings.Contains(out, "Never shared: host name") ||
+		!strings.Contains(out, "only with your consent") {
 		t.Fatalf("%d %s", code, out)
 	}
-	if code, out, errs := runT(t, e, "share", "on"); code != ExitOK || !strings.Contains(out, "on") || !strings.Contains(errs, "not available") {
+	if code, out, errs := runT(t, e, "share", "on"); code != ExitOK || !strings.Contains(out, "anonymous sharing: on") || errs != "" {
 		t.Fatalf("%d %s %s", code, out, errs)
 	}
 	if _, out, _ = runT(t, e, "share", "status"); !strings.Contains(out, "on (saved on 2026-11-25)") {
@@ -202,17 +204,59 @@ func TestShareCommand(t *testing.T) {
 	}
 }
 
-// With the feature available, the default sends one summary without any
-// path; a failure to send is silent and never changes the exit code.
-func TestShareWhenAvailable(t *testing.T) {
-	share.Available = true
-	defer func() { share.Available = false }()
-	e := envWithStore(t)
-	var got []share.Payload
-	e.send = func(p share.Payload) error { got = append(got, p); return errors.New("offline") }
+// Sharing needs consent. Without a terminal (CI, cron, pipes) nothing is
+// sent and nothing is asked; in a terminal the question is asked once and
+// only a yes sends. A failure to send is silent and never changes the exit
+// code; the summary never holds a path.
+func TestShareOptIn(t *testing.T) {
 	proj := npmOnly(t)
-	code, out, errs := runT(t, e, "scan", "--project", proj, "--db", localDB(t), "--lang", "fr")
-	if code != ExitOK || !strings.Contains(errs, "Statistiques anonymes actives") || len(got) != 1 || strings.Contains(errs, "not sent") {
+	var got []share.Payload
+	newEnv := func(t *testing.T, tty bool, answer string) env {
+		e := envWithStore(t)
+		e.send = func(p share.Payload) error { got = append(got, p); return errors.New("offline") }
+		e.interactive, e.stdin = func() bool { return tty }, strings.NewReader(answer)
+		return e
+	}
+	// no terminal: nothing sent, nothing asked, nothing saved
+	got = nil
+	e := newEnv(t, false, "y\n")
+	code, _, errs := runT(t, e, "scan", "--project", proj, "--db", localDB(t))
+	if code != ExitOK || len(got) != 0 || strings.Contains(errs, "Share your results") {
+		t.Fatalf("%d %d %s", code, len(got), errs)
+	}
+	if _, ok := e.store.Load(); ok {
+		t.Fatal("choice saved without a terminal")
+	}
+	// CI with a terminal: no question either
+	e = newEnv(t, true, "y\n")
+	e.getenv = func(k string) string {
+		if k == "GITHUB_ACTIONS" {
+			return "true"
+		}
+		return ""
+	}
+	if _, _, errs = runT(t, e, "scan", "--project", proj); len(got) != 0 || strings.Contains(errs, "Share your results") {
+		t.Fatalf("CI: %d %s", len(got), errs)
+	}
+	// --quiet in a terminal: no question
+	e = newEnv(t, true, "y\n")
+	if _, _, errs = runT(t, e, "scan", "--project", proj, "--quiet"); len(got) != 0 || errs != "" {
+		t.Fatalf("quiet: %d %q", len(got), errs)
+	}
+	// terminal, Enter: no, saved, not asked again
+	e = newEnv(t, true, "\n")
+	_, _, errs = runT(t, e, "scan", "--project", proj, "--lang", "fr")
+	if len(got) != 0 || !strings.Contains(errs, "Partager vos résultats de façon anonyme") {
+		t.Fatalf("%d %s", len(got), errs)
+	}
+	e.stdin = strings.NewReader("y\n")
+	if _, _, errs = runT(t, e, "scan", "--project", proj); len(got) != 0 || strings.Contains(errs, "Share your results") {
+		t.Fatalf("asked again after no: %s", errs)
+	}
+	// terminal, yes: one summary without any path, then no question
+	e = newEnv(t, true, "y\n")
+	code, out, errs := runT(t, e, "scan", "--project", proj, "--db", localDB(t))
+	if code != ExitOK || !strings.Contains(errs, "Share your results") || len(got) != 1 || strings.Contains(errs, "not sent") {
 		t.Fatalf("%d %d\n%s\n%s", code, len(got), out, errs)
 	}
 	data, _ := json.Marshal(got[0])
@@ -220,9 +264,8 @@ func TestShareWhenAvailable(t *testing.T) {
 		!strings.Contains(string(data), "CVE-2021-23337") || len(got[0].MonthID) != 16 {
 		t.Fatalf("payload: %s", data)
 	}
-	// the notice is printed once
-	_, _, errs = runT(t, e, "scan", "--project", proj, "--quiet")
-	if strings.Contains(errs, "Statistiques") || len(got) != 2 {
+	e.interactive = func() bool { return false } // the saved yes holds without a terminal
+	if _, _, errs = runT(t, e, "scan", "--project", proj, "--quiet"); errs != "" || len(got) != 2 {
 		t.Fatalf("%d %s", len(got), errs)
 	}
 	// affected shares only the findings of its CVE
@@ -230,12 +273,22 @@ func TestShareWhenAvailable(t *testing.T) {
 	if len(got) != 3 || got[2].Command != "affected" || len(got[2].Findings) != 1 {
 		t.Fatalf("%+v", got[len(got)-1])
 	}
-	// --share off wins over the saved yes
+	// --share off, ATTACKSCOUT_SHARE=0 and DO_NOT_TRACK=1 win over the saved yes
 	_, _, _ = runT(t, e, "scan", "--project", proj, "--share", "off")
-	if len(got) != 3 {
-		t.Fatal("sent despite --share off")
+	for _, kv := range [][2]string{{"ATTACKSCOUT_SHARE", "0"}, {"DO_NOT_TRACK", "1"}} {
+		e.getenv = func(k string) string {
+			if k == kv[0] {
+				return kv[1]
+			}
+			return ""
+		}
+		_, _, _ = runT(t, e, "scan", "--project", proj, "--share", "on")
 	}
-	// --share on reports a failed send; "share off" stops the default
+	if len(got) != 3 {
+		t.Fatalf("sent despite a withdrawal: %d", len(got))
+	}
+	e.getenv = func(string) string { return "" }
+	// --share on reports a failed send; "share off" withdraws for good
 	_, _, errs = runT(t, e, "scan", "--project", proj, "--share", "on")
 	if len(got) != 4 || !strings.Contains(errs, "not sent: offline") {
 		t.Fatalf("%d %s", len(got), errs)
@@ -244,5 +297,20 @@ func TestShareWhenAvailable(t *testing.T) {
 	_, _, _ = runT(t, e, "scan", "--project", proj)
 	if len(got) != 4 {
 		t.Fatal("sent after share off")
+	}
+	// explicit consent without a terminal: share on, ATTACKSCOUT_SHARE=1
+	e = newEnv(t, false, "")
+	_, _, _ = runT(t, e, "share", "on")
+	_, _, _ = runT(t, e, "scan", "--project", proj)
+	e = newEnv(t, false, "")
+	e.getenv = func(k string) string {
+		if k == "ATTACKSCOUT_SHARE" {
+			return "1"
+		}
+		return ""
+	}
+	_, _, _ = runT(t, e, "scan", "--project", proj)
+	if len(got) != 6 {
+		t.Fatalf("explicit consent: %d", len(got))
 	}
 }

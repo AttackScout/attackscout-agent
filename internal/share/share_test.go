@@ -89,69 +89,130 @@ func TestBuildLimitsAndCleaning(t *testing.T) {
 func env(m map[string]string) Env { return func(k string) string { return m[k] } }
 
 func TestDecide(t *testing.T) {
-	Available = true
-	defer func() { Available = false }()
 	base := func(t *testing.T) Decision {
 		return Decision{Getenv: env(nil), Store: Store{Dir: t.TempDir()}, Now: now, Lang: "en"}
 	}
-	// default: on, the notice is printed once and "on" is saved
+	ask := func(t *testing.T, answer string) (Decision, *strings.Builder) {
+		d := base(t)
+		var out strings.Builder
+		d.Interactive, d.In, d.Out = true, strings.NewReader(answer), &out
+		return d, &out
+	}
+	// not interactive (no terminal, cron, --quiet): off, no question, nothing saved
 	d := base(t)
-	var out strings.Builder
-	d.Out = &out
-	if !Decide(d) || !strings.Contains(out.String(), "Anonymous statistics are on") || !strings.Contains(out.String(), "share off") {
+	if Decide(d) {
+		t.Fatal("non-interactive default must not share")
+	}
+	if _, ok := d.Store.Load(); ok {
+		t.Fatal("a choice was saved without an answer")
+	}
+	// interactive: the question is asked once; only a yes shares
+	d, out := ask(t, "o\n")
+	d.Lang = "fr"
+	if !Decide(d) || !strings.Contains(out.String(), "Partager vos résultats de façon anonyme") || !strings.Contains(out.String(), "[o/N]") {
 		t.Fatal(out.String())
 	}
 	if c, ok := d.Store.Load(); !ok || c.Share != "on" || c.Asked != "2026-12-02" {
 		t.Fatalf("%+v", c)
 	}
 	out.Reset()
+	d.In = strings.NewReader("n\n")
 	if !Decide(d) || out.Len() != 0 {
-		t.Fatal("notice printed twice")
+		t.Fatal("asked twice")
 	}
-	// French notice; quiet (no writer) still shares
-	d = base(t)
-	d.Out, d.Lang = &out, "fr"
-	if !Decide(d) || !strings.Contains(out.String(), "Statistiques anonymes actives") {
-		t.Fatal(out.String())
+	for _, yes := range []string{"y\n", "YES\n", " oui \r\n", "y"} {
+		if d, out := ask(t, yes); !Decide(d) || !strings.Contains(out.String(), "[y/N]") {
+			t.Errorf("%q", yes)
+		}
 	}
+	// Enter, no or anything else: off, saved, not asked again
+	for _, no := range []string{"\n", "n\n", "non\n", "maybe\n"} {
+		d, _ := ask(t, no)
+		if Decide(d) {
+			t.Errorf("%q shared", no)
+		}
+		if c, ok := d.Store.Load(); !ok || c.Share != "off" {
+			t.Errorf("%q: %+v", no, c)
+		}
+	}
+	// no answer at all (closed input): off, not saved, asked again next time
+	d, _ = ask(t, "")
+	if Decide(d) {
+		t.Fatal("EOF shared")
+	}
+	if _, ok := d.Store.Load(); ok {
+		t.Fatal("EOF saved a choice")
+	}
+	// CI: no question even with a terminal
+	d, out = ask(t, "y\n")
+	d.Getenv = env(map[string]string{"CI": "true"})
+	if Decide(d) || out.Len() != 0 {
+		t.Fatal("asked in CI")
+	}
+	// explicit consent without a terminal: --share on, ATTACKSCOUT_SHARE=1, a saved on
 	d = base(t)
+	d.Flag = "on"
 	if !Decide(d) {
-		t.Fatal("quiet default must share")
+		t.Fatal("--share on")
 	}
-	// a saved "off" wins over the default
+	d = base(t)
+	d.Getenv = env(map[string]string{"ATTACKSCOUT_SHARE": "1", "CI": "1"})
+	if !Decide(d) {
+		t.Fatal("ATTACKSCOUT_SHARE=1")
+	}
+	d = base(t)
+	_ = d.Store.Save(Choice{Share: "on"})
+	if !Decide(d) {
+		t.Fatal("saved on")
+	}
+	// withdrawal: --share off, saved off, ATTACKSCOUT_SHARE=0, DO_NOT_TRACK=1
+	d.Flag = "off"
+	if Decide(d) {
+		t.Fatal("--share off")
+	}
 	d = base(t)
 	_ = d.Store.Save(Choice{Share: "off"})
 	if Decide(d) {
 		t.Fatal("saved off")
 	}
-	d.Flag = "on"
-	if !Decide(d) {
-		t.Fatal("--share on")
-	}
-	d.Flag = "off"
-	if Decide(base(t)) == false || Decide(d) {
-		t.Fatal("--share off")
-	}
-	d.Flag = "on"
-	d.Getenv = env(map[string]string{"DO_NOT_TRACK": "1"})
-	if Decide(d) {
-		t.Fatal("DO_NOT_TRACK must win")
-	}
-	d.Getenv = env(map[string]string{"ATTACKSCOUT_SHARE": "0"})
-	if Decide(d) {
-		t.Fatal("ATTACKSCOUT_SHARE=0 must win")
-	}
 	d = base(t)
-	_ = d.Store.Save(Choice{Share: "off"})
-	d.Getenv = env(map[string]string{"ATTACKSCOUT_SHARE": "1"})
-	if !Decide(d) {
-		t.Fatal("ATTACKSCOUT_SHARE=1")
+	_ = d.Store.Save(Choice{Share: "on"})
+	d.Flag = "on"
+	for _, k := range []string{"DO_NOT_TRACK=1", "ATTACKSCOUT_SHARE=0"} {
+		n, v, _ := strings.Cut(k, "=")
+		d.Getenv = env(map[string]string{n: v})
+		if Decide(d) {
+			t.Fatalf("%s must win over --share on and a saved on", k)
+		}
+	}
+	// DO_NOT_TRACK wins over ATTACKSCOUT_SHARE=1
+	d.Getenv = env(map[string]string{"DO_NOT_TRACK": "1", "ATTACKSCOUT_SHARE": "1"})
+	if Decide(d) {
+		t.Fatal("DO_NOT_TRACK must win over ATTACKSCOUT_SHARE=1")
+	}
+	// DO_NOT_TRACK: no question either
+	d, out = ask(t, "y\n")
+	d.Getenv = env(map[string]string{"DO_NOT_TRACK": "1"})
+	if Decide(d) || out.Len() != 0 {
+		t.Fatal("asked with DO_NOT_TRACK")
 	}
 	// unavailable: nothing, whatever the flag
 	Available = false
-	d.Flag = "on"
+	defer func() { Available = true }()
+	d.Getenv, d.Flag = env(nil), "on"
 	if Decide(d) {
 		t.Fatal("unavailable")
+	}
+}
+
+func TestInCI(t *testing.T) {
+	if InCI(env(nil)) || InCI(env(map[string]string{"CI": "false"})) || InCI(env(map[string]string{"CI": "0"})) {
+		t.Fatal("not CI")
+	}
+	for _, k := range []string{"CI", "GITHUB_ACTIONS", "GITLAB_CI", "TF_BUILD", "JENKINS_URL"} {
+		if !InCI(env(map[string]string{k: "True"})) {
+			t.Error(k)
+		}
 	}
 }
 
@@ -214,11 +275,11 @@ func TestSend(t *testing.T) {
 	}))
 	defer srv.Close()
 	p := Build(sample(), "0.2.4", "scan", time.Second, now, "")
+	Available = false
 	if err := Send(t.Context(), srv.URL, srv.Client(), p); err != ErrUnavailable {
 		t.Fatalf("sent while unavailable: %v", err)
 	}
 	Available = true
-	defer func() { Available = false }()
 	if err := Send(t.Context(), srv.URL, srv.Client(), p); err != nil || got.AgentVersion != "0.2.4" {
 		t.Fatalf("%v %+v", err, got)
 	}

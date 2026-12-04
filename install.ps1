@@ -4,7 +4,7 @@
 #   irm https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/install.ps1 | iex
 #
 # Environment:
-#   ATTACKSCOUT_VERSION      version to install, for example 0.2.5 (default: latest)
+#   ATTACKSCOUT_VERSION      version to install, for example 0.2.6 (default: latest)
 #   ATTACKSCOUT_INSTALL_DIR  target directory (default: %LOCALAPPDATA%\Programs\attackscout-agent),
 #                            added to the user PATH when missing
 #   ATTACKSCOUT_NO_MODIFY_PATH set to 1 to leave the user PATH unchanged

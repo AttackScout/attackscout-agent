@@ -1,6 +1,8 @@
-// Package share sends an anonymous summary of a run to AttackScout. It is on
-// by default and easy to turn off (DO_NOT_TRACK=1, ATTACKSCOUT_SHARE=0,
-// --share off, "attackscout-agent share off").
+// Package share sends an anonymous summary of a run to AttackScout, only
+// with the user's consent: a "yes" to the question asked at the first
+// interactive run, "attackscout-agent share on", --share on or
+// ATTACKSCOUT_SHARE=1. It is withdrawn at any time (DO_NOT_TRACK=1,
+// ATTACKSCOUT_SHARE=0, --share off, "attackscout-agent share off").
 //
 // What is sent (schema 1): agent version, operating system and architecture,
 // command, duration, CVE mode, the names and versions of runtimes, web
@@ -18,11 +20,14 @@
 //  1. DO_NOT_TRACK=1 or ATTACKSCOUT_SHARE=0: off;
 //  2. --share on|off for this run;
 //  3. ATTACKSCOUT_SHARE=1;
-//  4. the choice saved by "attackscout-agent share on|off";
-//  5. otherwise on: the first such run prints a notice once and saves "on".
+//  4. the choice saved by "attackscout-agent share on|off" or by the answer;
+//  5. otherwise, in an interactive terminal (not CI), the question is asked
+//     once and the answer saved: only "yes" turns sharing on;
+//  6. otherwise (no terminal, CI, cron, --quiet): off, nothing is saved.
 package share
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -45,11 +50,10 @@ import (
 // Endpoint receives the summaries.
 const Endpoint = "https://attackscout.com/api/v1/agent/partage"
 
-// Available turns the feature on in this build. It stays false until the
-// privacy notice that describes it is published on attackscout.com: until
-// then the question is never asked and nothing is ever sent, whatever the
-// flags, variables or saved choice.
-var Available = false
+// Available turns the feature on in this build. When false, the question is
+// never asked and nothing is ever sent, whatever the flags, variables or
+// saved choice.
+var Available = true
 
 // Payload is the summary sent for one run (schema 1).
 type Payload struct {
@@ -258,13 +262,34 @@ func ParseFlag(v string) (string, error) {
 	return "", fmt.Errorf("unknown value %q for --share (on, off)", v)
 }
 
-// Notice is printed once, at the first run that shares (sharing is on by
-// default; it is the only message, no question is asked).
-var Notice = map[string]string{
-	"en": "Anonymous statistics are on: each scan sends a summary (versions, CVE and finding identifiers) to enrich the AttackScout database.\n" +
-		"No host name, path, domain or file content is ever sent. See it: --share-preview. Turn it off: attackscout-agent share off (or DO_NOT_TRACK=1).\n",
-	"fr": "Statistiques anonymes actives : chaque analyse envoie un résumé (versions, identifiants de CVE et de constats) pour enrichir la base AttackScout.\n" +
-		"Aucun nom d'hôte, chemin, domaine ni contenu de fichier n'est envoyé. Voir : --share-preview. Désactiver : attackscout-agent share off (ou DO_NOT_TRACK=1).\n",
+// Question is asked once, at the first interactive run without a choice.
+// Only "y", "yes", "o" or "oui" turn sharing on; Enter means no.
+var Question = map[string]string{
+	"en": "\nShare your results anonymously to enrich the AttackScout database (statistics and studies)?\n" +
+		"Sent: versions of the detected software, CVE and finding identifiers. Never a host name, path, domain or file content.\n" +
+		"See it: --share-preview. Change your mind: attackscout-agent share on|off. [y/N] ",
+	"fr": "\nPartager vos résultats de façon anonyme pour enrichir la base AttackScout (statistiques et études) ?\n" +
+		"Envoyé : versions des logiciels détectés, identifiants de CVE et de constats. Jamais de nom d'hôte, chemin, domaine ni contenu de fichier.\n" +
+		"Voir : --share-preview. Changer d'avis : attackscout-agent share on|off. [o/N] ",
+}
+
+// Yes tells whether an answer to the question is a yes.
+func Yes(answer string) bool {
+	switch strings.ToLower(strings.TrimSpace(answer)) {
+	case "y", "yes", "o", "oui":
+		return true
+	}
+	return false
+}
+
+// InCI tells whether the environment is a CI job, where no question is asked.
+func InCI(getenv Env) bool {
+	for _, k := range []string{"CI", "GITHUB_ACTIONS", "GITLAB_CI", "TF_BUILD", "JENKINS_URL", "BUILDKITE", "CIRCLECI", "TEAMCITY_VERSION"} {
+		if v := strings.TrimSpace(getenv(k)); v != "" && v != "0" && !strings.EqualFold(v, "false") {
+			return true
+		}
+	}
+	return false
 }
 
 // Decision gathers what decides a run.
@@ -272,15 +297,20 @@ type Decision struct {
 	Flag   string // "on", "off" or ""
 	Getenv Env
 	Store  Store
-	Out    io.Writer // where the notice is written (nil: quiet)
-	Lang   string
-	Now    time.Time
+	// Interactive is true when the question may be asked: standard input
+	// and error are a terminal, not in CI, not --quiet.
+	Interactive bool
+	In          io.Reader // where the answer is read
+	Out         io.Writer // where the question is written
+	Lang        string
+	Now         time.Time
 }
 
-// Decide returns whether this run shares its summary. Sharing is on by
-// default; it is off with DO_NOT_TRACK=1, ATTACKSCOUT_SHARE=0, --share off or
-// a saved "share off". The first time it shares without a saved choice, it
-// prints the notice and saves "on" so the notice is not repeated.
+// Decide returns whether this run shares its summary. Sharing needs consent:
+// --share on, ATTACKSCOUT_SHARE=1, a saved "on", or a "yes" to the question
+// asked once in an interactive terminal. Without it (no terminal, CI, cron,
+// Enter, no answer) nothing is sent. DO_NOT_TRACK=1 and ATTACKSCOUT_SHARE=0
+// always win.
 func Decide(d Decision) bool {
 	if !Available || Optout(d.Getenv) {
 		return false
@@ -295,15 +325,25 @@ func Decide(d Decision) bool {
 	if c, ok := d.Store.Load(); ok {
 		return c.Share == "on"
 	}
-	if d.Out != nil {
-		n := Notice["en"]
-		if d.Lang == "fr" {
-			n = Notice["fr"]
-		}
-		_, _ = io.WriteString(d.Out, "\n"+n)
+	if !d.Interactive || d.In == nil || d.Out == nil || InCI(d.Getenv) {
+		return false
 	}
-	_ = d.Store.Save(Choice{Share: "on", Asked: d.Now.UTC().Format("2006-01-02")})
-	return true
+	q := Question["en"]
+	if d.Lang == "fr" {
+		q = Question["fr"]
+	}
+	_, _ = io.WriteString(d.Out, q)
+	line, err := bufio.NewReader(d.In).ReadString('\n')
+	if err != nil && line == "" {
+		_, _ = io.WriteString(d.Out, "\n")
+		return false // no answer: not saved, asked again next time
+	}
+	c := Choice{Share: "off", Asked: d.Now.UTC().Format("2006-01-02")}
+	if Yes(line) {
+		c.Share = "on"
+	}
+	_ = d.Store.Save(c)
+	return c.Share == "on"
 }
 
 // ErrUnavailable is returned by Send when the build does not share.
