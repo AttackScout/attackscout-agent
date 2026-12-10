@@ -1,0 +1,10 @@
+.git
+.github
+dist
+docs
+testdata
+packaging
+*.test
+*.out
+attackscout-agent
+attackscout-agent.exe
