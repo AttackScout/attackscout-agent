@@ -31,6 +31,7 @@ It complements [AttackScout](https://attackscout.com/en?utm_source=attackscout-a
 - [What it checks](#what-it-checks)
 - [Options and exit codes](#options-and-exit-codes)
 - [Use it in CI](#use-it-in-ci)
+- [Docker](#docker)
 - [Network: what leaves the machine](#network-what-leaves-the-machine)
 - [FAQ](#faq)
 - [Badge for your README](#badge-for-your-readme)
@@ -63,7 +64,7 @@ Packages:
 | Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.0_x86_64.apk` (from the release) |
 | PyPI (pip, pipx, uv) | `pipx install attackscout` (wheel per platform, the Go binary inside; from the next release) |
 | Go 1.26+ | `go install github.com/attackscout/attackscout-agent@latest` |
-| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.3.0` |
+| Docker | `docker run --rm -v "$PWD:/src:ro" attackscout/agent` (Docker Hub), or `ghcr.io/attackscout/attackscout-agent:0.3.0` (GHCR) |
 | winget (Windows) | Coming soon: the package is not yet accepted in `microsoft/winget-pkgs`. Use the script or Scoop meanwhile. |
 | pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.3.0`, hook `attackscout-agent` |
 
@@ -232,6 +233,30 @@ jobs:
 | Anything else | `attackscout-agent scan --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
 
 On a server, the same command works from cron or a deployment hook.
+
+## Docker
+
+Keywords: website-security, dmarc, ssl-checker, security-audit. The image is a static binary on Alpine (linux/amd64 and linux/arm64), runs as an unprivileged user and scans `/src` by default. It is published on Docker Hub (`attackscout/agent`) and on GHCR (`ghcr.io/attackscout/attackscout-agent`) at every release, with the tags `X.Y.Z`, `X.Y` and `latest`.
+
+```sh
+# website security audit of the current directory (read-only mount)
+docker run --rm -v "$PWD:/src:ro" attackscout/agent
+
+# SSL certificate check, end of life software and exposed files in a web root
+docker run --rm -v /var/www/html:/src:ro attackscout/agent scan --root /src --project /src --explain
+
+# SARIF report for GitHub code scanning, failing the build on high findings
+docker run --rm -v "$PWD:/src" attackscout/agent scan --root /src --project /src --format sarif --fail-on high > attackscout.sarif
+
+# keep the CVE databases between runs
+docker run --rm -v attackscout-db:/home/scanner/.cache attackscout/agent db update --db /home/scanner/.cache/attackscout-agent
+docker run --rm -v attackscout-db:/home/scanner/.cache -v "$PWD:/src:ro" attackscout/agent scan --root /src --project /src --db /home/scanner/.cache/attackscout-agent
+
+# same image on GHCR, pinned to a version
+docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.3.0
+```
+
+Nothing is sent by default; see [Network: what leaves the machine](#network-what-leaves-the-machine). To check a domain from the outside too (DMARC, SPF, certificate, headers), use the free audit at [attackscout.com](https://attackscout.com/en?utm_source=attackscout-agent&utm_medium=readme&utm_campaign=docker).
 
 ## Network: what leaves the machine
 
