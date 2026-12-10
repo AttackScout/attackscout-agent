@@ -1,0 +1,92 @@
+package report
+
+import (
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/attackscout/attackscout-agent/internal/i18n"
+	"github.com/attackscout/attackscout-agent/internal/scan"
+)
+
+// MarkdownAuditURL is the free external audit linked from the Markdown report
+// (a pull request comment, an issue, a job summary), told apart from the text
+// report by its utm_medium.
+const MarkdownAuditURL = "https://attackscout.com/en?utm_source=attackscout-agent&utm_medium=markdown&utm_campaign=report"
+
+// RepoURL is the home of the tool, linked from the Markdown report and the badge.
+const RepoURL = "https://github.com/AttackScout/attackscout-agent"
+
+// maxMarkdownRows keeps a pull request comment readable (GitHub caps a
+// comment at 65,536 characters).
+const maxMarkdownRows = 50
+
+// MDCell keeps a table cell on one line and its pipes literal.
+func MDCell(s string) string {
+	s = strings.ReplaceAll(s, "|", `\|`)
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// mdCode puts a path in a code span that cannot be broken by a backtick.
+func mdCode(s string) string {
+	if s == "" {
+		return ""
+	}
+	return "`" + strings.ReplaceAll(MDCell(s), "`", "'") + "`"
+}
+
+// Markdown writes a report ready to paste into a pull request, an issue or a
+// CI job summary: the summary by severity, then the findings in a table, the
+// most severe first. auditLink adds the invitation to the free external audit.
+func Markdown(w io.Writer, r scan.Report, version, lang string, auditLink bool) error {
+	t := func(key string, args ...any) string { return i18n.M(key, args...).Render(lang) }
+	var b strings.Builder
+	c := Counts(r.Findings)
+	fmt.Fprintf(&b, "### %s\n\n", t("report.md.title"))
+	fmt.Fprintf(&b, "%s\n", t("report.summary", c["critical"], c["high"], c["medium"], c["low"], c["info"]))
+	if r.Exploited > 0 {
+		fmt.Fprintf(&b, "\n> **%s**\n", t("report.kev.count", r.Exploited))
+	}
+	if len(r.Findings) == 0 {
+		fmt.Fprintf(&b, "\n%s\n", t("report.none"))
+	} else {
+		fmt.Fprintf(&b, "\n| %s | %s | %s | %s |\n|---|---|---|---|\n", t("report.md.sev"), t("report.md.finding"), t("report.md.where"), t("report.md.fix"))
+		for i, f := range r.Findings {
+			if i == maxMarkdownRows {
+				fmt.Fprintf(&b, "\n%s\n", t("report.md.more", len(r.Findings)-maxMarkdownRows))
+				break
+			}
+			sev := t("sev." + f.Severity.String())
+			if f.Severity >= scan.High {
+				sev = "**" + sev + "**"
+			}
+			what := f.Title.Render(lang)
+			if f.Vuln != nil && f.Vuln.URL != "" {
+				what += " ([" + MDCell(f.Vuln.ID) + "](" + f.Vuln.URL + "))"
+			}
+			if f.Vuln != nil && f.Vuln.KEV {
+				what += " " + t("report.md.kev")
+			}
+			where := mdCode(f.Path)
+			if where == "" && f.Component != nil {
+				where = mdCode(f.Component.InstallPath)
+				if where == "" {
+					where = mdCode(f.Component.Source)
+				}
+			}
+			fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", sev, MDCell(what), where, MDCell(f.Fix.Render(lang)))
+		}
+	}
+	if !r.KEVLoaded {
+		fmt.Fprintf(&b, "\n%s\n", t("report.kev.missing"))
+	}
+	if r.BaselineHidden > 0 {
+		fmt.Fprintf(&b, "\n%s\n", t("report.baseline.hidden", r.BaselineHidden))
+	}
+	if auditLink {
+		fmt.Fprintf(&b, "\n%s [%s](%s)\n", t("report.md.external"), t("report.md.external.link"), MarkdownAuditURL)
+	}
+	fmt.Fprintf(&b, "\n<sub>%s [attackscout-agent](%s) %s</sub>\n", t("report.md.by"), RepoURL, version)
+	_, err := io.WriteString(w, b.String())
+	return err
+}

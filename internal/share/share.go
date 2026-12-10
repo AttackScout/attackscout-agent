@@ -45,6 +45,7 @@ import (
 
 	"github.com/attackscout/attackscout-agent/internal/inventory"
 	"github.com/attackscout/attackscout-agent/internal/scan"
+	"github.com/attackscout/attackscout-agent/internal/ua"
 )
 
 // Endpoint receives the summaries.
@@ -366,7 +367,7 @@ func Send(ctx context.Context, url string, c *http.Client, p Payload) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "attackscout-agent/"+p.AgentVersion)
+	req.Header.Set("User-Agent", ua.String(p.AgentVersion))
 	resp, err := c.Do(req)
 	if err != nil {
 		return err

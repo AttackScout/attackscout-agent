@@ -32,6 +32,7 @@ Il complète [AttackScout](https://attackscout.com/fr?utm_source=attackscout-age
 - [Utilisation en CI](#utilisation-en-ci)
 - [Réseau : ce qui sort de la machine](#réseau--ce-qui-sort-de-la-machine)
 - [FAQ](#faq)
+- [Badge pour votre README](#badge-pour-votre-readme)
 - [Vérifiez aussi votre site depuis l'extérieur](#vérifiez-aussi-votre-site-depuis-lextérieur)
 - [Limites](#limites)
 
@@ -55,13 +56,13 @@ Paquets :
 |---|---|
 | Homebrew (macOS, Linux) | `brew install --cask attackscout/tap/attackscout-agent` |
 | Scoop (Windows) | `scoop bucket add attackscout https://github.com/AttackScout/scoop-bucket` puis `scoop install attackscout-agent` |
-| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.2.6_amd64.deb` (joint à la version) |
-| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.2.6-1.x86_64.rpm` (joint à la version) |
-| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.2.6_x86_64.apk` (joint à la version) |
+| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.3.0_amd64.deb` (joint à la version) |
+| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.3.0-1.x86_64.rpm` (joint à la version) |
+| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.0_x86_64.apk` (joint à la version) |
 | Go 1.26+ | `go install github.com/attackscout/attackscout-agent@latest` |
-| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.2.6` |
+| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.3.0` |
 | winget (Windows) | Bientôt : le paquet n'est pas encore accepté dans `microsoft/winget-pkgs`. En attendant, utilisez le script ou Scoop. |
-| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.2.6`, crochet `attackscout-agent` |
+| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.3.0`, crochet `attackscout-agent` |
 
 Des archives pour Linux, macOS et Windows (amd64 et arm64) et `checksums.txt` sont jointes à chaque [version GitHub](https://github.com/AttackScout/attackscout-agent/releases). Vérifiez l'installation avec `attackscout-agent version`. Détails, installation manuelle et vérification des sommes (en anglais) : [install](docs/install.md).
 
@@ -95,12 +96,21 @@ attackscout-agent scan --baseline reference.json --min-epss 0.1 --fail-on high
 # ce qui a changé entre deux rapports : nouveaux, corrigés, inchangés (Markdown pour un commentaire de pull request)
 attackscout-agent scan --format json --output maintenant.json
 attackscout-agent diff reference.json maintenant.json --format markdown --fail-on high --lang fr
+
+# un rapport prêt à coller dans une pull request, une issue ou un ticket
+attackscout-agent scan --format markdown --lang fr --output rapport.md
+
+# l'analyse à chaque push et pull request : écrit .github/workflows/attackscout-agent.yml
+attackscout-agent init github
+
+# le code d'un badge pour le README (avec l'état d'un rapport : « no high finding », « 2 critical »)
+attackscout-agent badge --report maintenant.json
 ```
 
 La sortie ci-dessous est réelle : elle vient de l'outil lancé sur le faux site WordPress et la configuration nginx du dossier `testdata/` de ce dépôt, sur une machine Windows (d'où la ligne « non applicable » pour les droits ; sous Linux ils sont contrôlés). Elle est abrégée : la liste des constats est coupée là où c'est indiqué.
 
 ```text
-AttackScout agent 0.2.6 - analyse locale, en lecture seule
+AttackScout agent 0.3.0 - analyse locale, en lecture seule
 Réseau : rien n'a été envoyé
 root: wordpress
 nginx: nginx
@@ -167,11 +177,11 @@ Il lit les **fichiers** de certificats sur le disque. Il n'ouvre aucune connexio
 | `--nginx DIR` | Configuration nginx. Par défaut : `/etc/nginx`, `/usr/local/etc/nginx`, `/opt/homebrew/etc/nginx` (`C:\nginx\conf`) |
 | `--apache DIR` | Configuration Apache. Par défaut : `/etc/apache2`, `/etc/httpd`, `/usr/local/etc/httpd`, `/opt/homebrew/etc/httpd` (`C:\Apache24\conf`) |
 | `--cert FILE` | Certificat PEM à vérifier (répétable). Les certificats cités dans la configuration nginx / Apache sont ajoutés |
-| `--format F` | `text` (par défaut), `json` ou `sarif` |
+| `--format F` | `text` (par défaut), `json`, `sarif` ou `markdown` (un tableau prêt pour une pull request, une issue ou le résumé d'un job de CI) |
 | `--json` | Équivaut à `--format json` |
 | `--output FILE` | Écrit le rapport dans un fichier |
 | `--fail-on SEV` | Code de sortie 1 si un constat atteint `critical`, `high`, `medium`, `low` ou `info`. Par défaut `none` |
-| `--no-audit-link` | Masque le lien vers l'audit externe gratuit à la fin du rapport texte |
+| `--no-audit-link` | Masque le lien vers l'audit externe gratuit à la fin des rapports texte et Markdown |
 | `--sysroot DIR` | Où lire les bases dpkg, rpm et apk. Par défaut `/` |
 | `--lang en\|fr` | Langue du rapport. Par défaut `en` |
 | `--online` | Cherche les CVE avec api.osv.dev au lieu de la base locale |
@@ -183,13 +193,15 @@ Il lit les **fichiers** de certificats sur le disque. Il n'ouvre aucune connexio
 | `--share-preview` | Affiche sur stderr le résumé anonyme exact qui serait partagé ; n'envoie rien |
 | `--quiet`, `--verbose` | Progression sur stderr : seulement les erreurs, ou chaque fichier lu |
 
-Commandes : `scan`, `affected CVE-ID` (`--root`, `--project`, `--db`, `--online`, `--json`, `--lang`), `db update` (`--db`, `--ecosystems` ; par défaut npm, Packagist, PyPI, NuGet, Go, RubyGems, Maven et l'écosystème du système), `share status|on|off`, `version`, `help`.
+Commandes : `scan`, `affected CVE-ID` (`--root`, `--project`, `--db`, `--online`, `--json`, `--lang`), `db update` (`--db`, `--ecosystems` ; par défaut npm, Packagist, PyPI, NuGet, Go, RubyGems, Maven et l'écosystème du système), `share status|on|off`, `init github|gitlab` (`--dir`, `--force`, `--stdout`), `badge` (`--report`, `--format markdown|html|url`), `version`, `help`.
 
 Codes de sortie : `0` succès, `1` un constat atteint `--fail-on` (`affected` : le serveur est concerné ; `db update` : une source a échoué), `2` erreur d'usage, `3` `affected` ne peut pas conclure (bases CVE absentes). Référence complète (en anglais) : [command line](docs/command-line-reference.md).
 
 ## Utilisation en CI
 
-Des intégrations prêtes à l'emploi produisent un rapport SARIF (une alerte par CVE, avec la sévérité CVSS, la version corrigée, le lien vers l'avis et le signalement KEV de la CISA) et font échouer le job au seuil choisi :
+Des intégrations prêtes à l'emploi produisent un rapport SARIF (une alerte par CVE, avec la sévérité CVSS, la version corrigée, le lien vers l'avis et le signalement KEV de la CISA) et font échouer le job au seuil choisi. L'action GitHub écrit aussi le rapport Markdown dans le résumé du job et, sur une pull request, le publie en **un seul commentaire mis à jour à chaque passage** (`pr-comment: "false"` pour le couper).
+
+`attackscout-agent init github` écrit ce fichier pour vous (`init gitlab` pour GitLab) :
 
 ```yaml
 # .github/workflows/attackscout-agent.yml
@@ -198,12 +210,13 @@ on: [push, pull_request]
 permissions:
   contents: read
   security-events: write
+  pull-requests: write # le commentaire de pull request
 jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AttackScout/attackscout-agent@v0.2.6
+      - uses: AttackScout/attackscout-agent@v0.3.0
         with:
           fail-on: high
           args: --lang fr
@@ -211,7 +224,7 @@ jobs:
 
 | Plateforme | Comment | Guide (en anglais) |
 |---|---|---|
-| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.2.6`, alertes dans l'onglet Sécurité | [GitHub Actions](docs/github-actions.md) |
+| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.3.0`, alertes dans l'onglet Sécurité | [GitHub Actions](docs/github-actions.md) |
 | GitLab CI | `include:` de `ci/gitlab/attackscout-agent.gitlab-ci.yml`, artefacts SARIF et JSON | [GitLab CI](docs/gitlab-ci.md) |
 | Azure DevOps | modèle `ci/azure-devops/attackscout-agent.yml` ou tâche `AttackScoutAgent@0` | [Azure DevOps](docs/azure-devops.md) |
 | Autre | `attackscout-agent scan --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
@@ -226,6 +239,8 @@ Deux commandes explicites utilisent le réseau, et elles seules :
 
 - `attackscout-agent db update` télécharge les archives OSV (`all.zip`) de chaque écosystème depuis `https://osv-vulnerabilities.storage.googleapis.com`, la liste KEV depuis `https://www.cisa.gov`, les scores EPSS de FIRST depuis `https://epss.empiricalsecurity.com` et les données de `https://endoflife.date`, dans le répertoire de cache de l'utilisateur (`--db` pour le changer). Rien sur votre serveur n'est envoyé.
 - `attackscout-agent scan --online` envoie à `https://api.osv.dev` le **nom, la version et l'écosystème** de chaque paquet, puis récupère le détail des vulnérabilités correspondantes par leur identifiant. Aucun chemin, nom de fichier, nom de machine ni nom de domaine n'est envoyé. Les paquets npm locaux (liens `file:`) ne sont pas envoyés.
+
+Chaque requête nomme l'outil dans son en-tête `User-Agent`, et rien d'autre : `attackscout-agent/<version> (+https://github.com/AttackScout/attackscout-agent)`. Les exploitants de ces serveurs, et AttackScout pour les statistiques anonymes ci-dessous, savent ainsi quelles versions sont utilisées. Aucun autre identifiant, aucune télémétrie cachée. `badge` et `init` n'utilisent pas le réseau : le badge est une adresse d'image statique calculée sur place, le fichier de CI vient d'un modèle inclus dans le binaire.
 
 Sans base locale et sans `--online`, le rapport indique « CVE non vérifiées » au lieu d'affirmer qu'il n'y en a pas.
 
@@ -280,6 +295,14 @@ Oui. Il existe une action GitHub avec envoi du SARIF vers l'onglet Sécurité, u
 ### Fonctionne-t-il sous Windows ?
 
 Oui. Il s'exécute sous Windows et contrôle le `web.config` d'IIS, nginx et Apache. Les droits des fichiers y sont `not_applicable`, car les droits Unix n'existent pas sous Windows et les ACL ne sont pas lues.
+
+## Badge pour votre README
+
+`attackscout-agent badge` affiche le Markdown d'un badge qui pointe vers cet outil ; `--report maintenant.json` donne l'état d'un rapport (« no high finding », « 2 critical ») ; `--format html|url` pour les autres pages :
+
+[![Checked with attackscout-agent](https://img.shields.io/badge/checked_with-attackscout--agent-1f6feb)](https://github.com/AttackScout/attackscout-agent)
+
+Bientôt : `--domain`, le badge gratuit de la note de votre domaine vu depuis Internet, avec le lien vers son rapport public (`attackscout.com/d/<domaine>`), dès que ces pages seront en ligne sur attackscout.com.
 
 ## Vérifiez aussi votre site depuis l'extérieur
 

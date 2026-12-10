@@ -123,6 +123,7 @@ func TestNetworkPathsAreExplicit(t *testing.T) {
 func TestNoHostsInCode(t *testing.T) {
 	allowedHosts := []string{
 		"https://attackscout.com/en?utm_source=attackscout-agent&utm_medium=cli&utm_campaign=report",
+		"https://attackscout.com/en?utm_source=attackscout-agent&utm_medium=markdown&utm_campaign=report", // printed in the Markdown report, never fetched
 		"https://github.com/AttackScout/attackscout-agent",
 		"https://attackscout.com/en/login?inscription&utm_source=attackscout-agent&utm_medium=cli&utm_campaign=monitor",
 		"https://attackscout.com/fr/connexion?inscription&utm_source=attackscout-agent&utm_medium=cli&utm_campaign=monitor",
