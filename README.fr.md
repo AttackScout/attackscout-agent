@@ -56,13 +56,13 @@ Paquets :
 |---|---|
 | Homebrew (macOS, Linux) | `brew install --cask attackscout/tap/attackscout-agent` |
 | Scoop (Windows) | `scoop bucket add attackscout https://github.com/AttackScout/scoop-bucket` puis `scoop install attackscout-agent` |
-| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.3.0_amd64.deb` (joint à la version) |
-| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.3.0-1.x86_64.rpm` (joint à la version) |
-| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.0_x86_64.apk` (joint à la version) |
+| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.3.1_amd64.deb` (joint à la version) |
+| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.3.1-1.x86_64.rpm` (joint à la version) |
+| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.1_x86_64.apk` (joint à la version) |
 | Go 1.26+ | `go install github.com/attackscout/attackscout-agent@latest` |
-| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.3.0` |
+| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.3.1` |
 | winget (Windows) | Bientôt : le paquet n'est pas encore accepté dans `microsoft/winget-pkgs`. En attendant, utilisez le script ou Scoop. |
-| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.3.0`, crochet `attackscout-agent` |
+| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.3.1`, crochet `attackscout-agent` |
 
 Des archives pour Linux, macOS et Windows (amd64 et arm64) et `checksums.txt` sont jointes à chaque [version GitHub](https://github.com/AttackScout/attackscout-agent/releases). Vérifiez l'installation avec `attackscout-agent version`. Détails, installation manuelle et vérification des sommes (en anglais) : [install](docs/install.md).
 
@@ -110,7 +110,7 @@ attackscout-agent badge --report maintenant.json
 La sortie ci-dessous est réelle : elle vient de l'outil lancé sur le faux site WordPress et la configuration nginx du dossier `testdata/` de ce dépôt, sur une machine Windows (d'où la ligne « non applicable » pour les droits ; sous Linux ils sont contrôlés). Elle est abrégée : la liste des constats est coupée là où c'est indiqué.
 
 ```text
-AttackScout agent 0.3.0 - analyse locale, en lecture seule
+AttackScout agent 0.3.1 - analyse locale, en lecture seule
 Réseau : rien n'a été envoyé
 root: wordpress
 nginx: nginx
@@ -216,7 +216,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AttackScout/attackscout-agent@v0.3.0
+      - uses: AttackScout/attackscout-agent@v0.3.1
         with:
           fail-on: high
           args: --lang fr
@@ -224,7 +224,7 @@ jobs:
 
 | Plateforme | Comment | Guide (en anglais) |
 |---|---|---|
-| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.3.0`, alertes dans l'onglet Sécurité | [GitHub Actions](docs/github-actions.md) |
+| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.3.1`, alertes dans l'onglet Sécurité | [GitHub Actions](docs/github-actions.md) |
 | GitLab CI | `include:` de `ci/gitlab/attackscout-agent.gitlab-ci.yml`, artefacts SARIF et JSON | [GitLab CI](docs/gitlab-ci.md) |
 | Azure DevOps | modèle `ci/azure-devops/attackscout-agent.yml` ou tâche `AttackScoutAgent@0` | [Azure DevOps](docs/azure-devops.md) |
 | Autre | `attackscout-agent scan --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
