@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AttackScout/attackscout-agent@v0.3.0
+      - uses: AttackScout/attackscout-agent@v0.3.1
         with:
           fail-on: high
 ```
@@ -35,7 +35,7 @@ jobs:
 
 | Input | Default | Meaning |
 |---|---|---|
-| `version` | `latest` | Release to install, for example `0.3.0` |
+| `version` | `latest` | Release to install, for example `0.3.1` |
 | `path` | `.` | Directory scanned as web root and project |
 | `args` | | Extra `scan` arguments, for example `--nginx deploy/nginx --lang fr` |
 | `fail-on` | `high` | `critical`, `high`, `medium`, `low`, `info` or `none` |
@@ -56,8 +56,8 @@ The SARIF report is uploaded even when the threshold fails the job, so the alert
 
 ```yaml
       - run: |
-          curl -fsSLO https://github.com/AttackScout/attackscout-agent/releases/download/v0.3.0/attackscout-agent_0.3.0_linux_amd64.tar.gz
-          tar -xzf attackscout-agent_0.3.0_linux_amd64.tar.gz
+          curl -fsSLO https://github.com/AttackScout/attackscout-agent/releases/download/v0.3.1/attackscout-agent_0.3.1_linux_amd64.tar.gz
+          tar -xzf attackscout-agent_0.3.1_linux_amd64.tar.gz
           ./attackscout-agent db update
           ./attackscout-agent scan --root . --project . --format sarif --output results.sarif || true
           ./attackscout-agent scan --root . --project . --fail-on high
