@@ -130,7 +130,8 @@ Every release has its own section: the release workflow refuses a tag without on
 
 - First release: end of life, CVEs (OSV) in lockfiles, sensitive files, permissions, web server headers, `wp-config.php` and certificates. Read only, no network by default.
 
-[Unreleased]: https://github.com/AttackScout/attackscout-agent/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/AttackScout/attackscout-agent/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/AttackScout/attackscout-agent/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.6...v0.3.0
 [0.2.6]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.4...v0.2.5
