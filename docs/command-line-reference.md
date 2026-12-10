@@ -8,6 +8,8 @@ attackscout-agent affected CVE-ID    tell whether this server is affected by one
 attackscout-agent diff OLD NEW       compare two JSON reports: new, fixed and unchanged findings
 attackscout-agent db update [flags]  download the OSV, CISA KEV, EPSS and endoflife.date data (network)
 attackscout-agent share status|on|off  anonymous statistics, only with your consent
+attackscout-agent init github|gitlab  write a ready-to-use CI file (scan on every push)
+attackscout-agent badge [flags]      print the code of a README badge
 attackscout-agent version            print the version
 attackscout-agent help               print the usage
 ```
@@ -21,7 +23,7 @@ attackscout-agent help               print the usage
 | `--nginx DIR` | nginx configuration directory. Default: `/etc/nginx`, `/usr/local/etc/nginx`, `/opt/homebrew/etc/nginx` (`C:\nginx\conf`) |
 | `--apache DIR` | Apache configuration directory. Default: `/etc/apache2`, `/etc/httpd`, `/usr/local/etc/httpd`, `/opt/homebrew/etc/httpd` (`C:\Apache24\conf`) |
 | `--cert FILE` | PEM certificate to check (repeatable) |
-| `--format F` | `text` (default), `json` or `sarif` (SARIF 2.1.0, for GitHub code scanning, GitLab and Azure DevOps) |
+| `--format F` | `text` (default), `json`, `sarif` (SARIF 2.1.0, for GitHub code scanning, GitLab and Azure DevOps) or `markdown` (`md`: the summary and a table of the findings, ready for a pull request, an issue or a CI job summary; at most 50 rows) |
 | `--json` | Same as `--format json` |
 | `--output FILE` | Write the report to a file instead of the standard output |
 | `--fail-on SEV` | Exit 1 when a finding is at least `critical`, `high`, `medium`, `low` or `info`. Default `none` |
@@ -88,6 +90,15 @@ Flags may come before, between or after the two files. `diff` reads two files an
 - `text`: for people, in English or French (`--lang`).
 - `json`: described by the JSON Schema [report.schema.json](report.schema.json). New optional fields may come in a minor version; existing fields are not removed or renamed.
 - `sarif`: SARIF 2.1.0, valid against the OASIS schema, for GitHub code scanning, GitLab and Azure DevOps.
+- `markdown`: for a pull request, an issue or a CI job summary: the count per severity, the vulnerabilities exploited in the wild, a table (severity, finding with its advisory link, where, fix) of at most 50 findings, the link to the free external audit (hidden by `--no-audit-link`) and the version of the tool.
+
+## init
+
+`attackscout-agent init github|gitlab` writes a CI file from a template inside the binary, pinned to the running version: `.github/workflows/attackscout-agent.yml` (push, pull request and every Monday; SARIF, job summary and pull request comment; fails on `high`) or `.gitlab-ci.yml` (includes `ci/gitlab/attackscout-agent.gitlab-ci.yml`). An existing file is never overwritten without `--force`; `--stdout` prints the file instead; `--dir DIR` is the repository root (default: the current directory).
+
+## badge
+
+`attackscout-agent badge` prints the code of a README badge that links to this repository: `--format markdown` (default), `html` or `url`. With `--report FILE` (a `scan --format json` report), the badge shows its state: `1 critical` (red), `2 high` (orange) or `no high finding` (green). The image is a static shields.io address computed locally: the command uses no network. Coming soon: `--domain`, the grade badge of a domain on attackscout.com.
 
 The CI checks both formats against their schemas on every change (`scripts/validate-reports.py`).
 

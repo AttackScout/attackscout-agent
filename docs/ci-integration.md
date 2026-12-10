@@ -10,7 +10,7 @@ Severities, from lowest: `info`, `low`, `medium`, `high`, `critical`. The defaul
 
 Ready-made integrations, with SARIF reports:
 
-- [GitHub Actions](github-actions.md): `uses: AttackScout/attackscout-agent@v0.2.6`, alerts in the Security tab.
+- [GitHub Actions](github-actions.md): `uses: AttackScout/attackscout-agent@v0.3.0`, alerts in the Security tab.
 - [GitLab CI](gitlab-ci.md): `include:` the template, SARIF and JSON artifacts.
 - [Azure DevOps](azure-devops.md): YAML template or the `AttackScoutAgent@0` task, Scans tab.
 
@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AttackScout/attackscout-agent@v0.2.6
+      - uses: AttackScout/attackscout-agent@v0.3.0
         with:
           fail-on: high
 ```
@@ -36,7 +36,7 @@ jobs:
 
 ```yaml
 include:
-  - remote: https://raw.githubusercontent.com/AttackScout/attackscout-agent/v0.2.6/ci/gitlab/attackscout-agent.gitlab-ci.yml
+  - remote: https://raw.githubusercontent.com/AttackScout/attackscout-agent/v0.3.0/ci/gitlab/attackscout-agent.gitlab-ci.yml
 ```
 
 ## Azure Pipelines

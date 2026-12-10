@@ -21,6 +21,7 @@ import (
 	"github.com/attackscout/attackscout-agent/internal/report"
 	"github.com/attackscout/attackscout-agent/internal/scan"
 	"github.com/attackscout/attackscout-agent/internal/share"
+	"github.com/attackscout/attackscout-agent/internal/ua"
 	"github.com/attackscout/attackscout-agent/internal/vulns"
 )
 
@@ -104,6 +105,8 @@ Usage:
   attackscout-agent diff OLD NEW       compare two JSON reports: new, fixed and unchanged findings
   attackscout-agent db update [flags]  download the OSV, CISA KEV, EPSS and end-of-life data (network)
   attackscout-agent share status|on|off  anonymous statistics, only with your consent
+  attackscout-agent init github|gitlab  write a ready-to-use CI file (scan on every push)
+  attackscout-agent badge [flags]      print the code of a README badge
   attackscout-agent version            print the version
   attackscout-agent help               print this help
 
@@ -113,11 +116,12 @@ Scan flags:
   --nginx DIR      nginx configuration directory (default: detected)
   --apache DIR     Apache configuration directory (default: detected)
   --cert FILE      PEM certificate to check (repeatable)
-  --format F       text (default), json or sarif
+  --format F       text (default), json, sarif or markdown (a pull request
+                   comment, an issue or a CI job summary)
   --json           same as --format json
   --output FILE    write the report to FILE instead of the standard output
   --fail-on SEV    exit 1 when a finding is at least critical, high, medium, low or info
-  --no-audit-link  hide the link to the free external audit (text output)
+  --no-audit-link  hide the link to the free external audit (text and markdown)
   --sysroot DIR    where to read the dpkg, rpm and apk databases (default: /)
   --lang LANG      en (default) or fr
   --online         query api.osv.dev (sends package names, versions and ecosystems only)
@@ -167,6 +171,13 @@ Examples:
   attackscout-agent scan --format json --output base.json   # then, later:
   attackscout-agent scan --baseline base.json --fail-on high
   attackscout-agent diff base.json now.json --format markdown
+  attackscout-agent scan --format markdown --output report.md
+  attackscout-agent init github
+  attackscout-agent badge --report now.json
+
+Every request (db update, --online, shared summary) names the tool in its
+User-Agent header: "attackscout-agent/<version>" and the address of its
+source code, nothing else about you.
 `
 
 // Run executes the command line and returns the exit code.
@@ -175,6 +186,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 }
 
 func run(args []string, stdout, stderr io.Writer, e env) int {
+	vulns.UserAgent = ua.String(version())
 	if len(args) == 0 {
 		_, _ = fmt.Fprint(stderr, usage)
 		return ExitUsage
@@ -188,6 +200,10 @@ func run(args []string, stdout, stderr io.Writer, e env) int {
 		return runDiff(args[1:], stdout, stderr, e)
 	case "share":
 		return runShare(args[1:], stdout, stderr, e)
+	case "badge":
+		return runBadge(args[1:], stdout, stderr, e)
+	case "init":
+		return runInit(args[1:], stdout, stderr, e)
 	case "db":
 		if len(args) > 1 && args[1] == "update" {
 			return runDBUpdate(args[2:], stdout, stderr, e)
@@ -270,8 +286,11 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	if *asJSON {
 		*format = "json"
 	}
-	if *format != "text" && *format != "json" && *format != "sarif" {
-		_, _ = fmt.Fprintf(stderr, "unknown format %q (text, json, sarif)\n", *format)
+	if *format == "md" {
+		*format = "markdown"
+	}
+	if *format != "text" && *format != "json" && *format != "sarif" && *format != "markdown" {
+		_, _ = fmt.Fprintf(stderr, "unknown format %q (text, json, sarif, markdown)\n", *format)
 		return ExitUsage
 	}
 	if !i18n.Valid(*lang) {
@@ -350,6 +369,8 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 		err = report.JSON(out, rep, version(), *lang)
 	case "sarif":
 		err = report.SARIF(out, rep, version(), *lang)
+	case "markdown":
+		err = report.Markdown(out, rep, version(), *lang, !*noAudit)
 	default:
 		err = report.TextWith(out, rep, version(), *lang, report.TextOptions{AuditLink: !*noAudit, Explain: *explainF})
 	}

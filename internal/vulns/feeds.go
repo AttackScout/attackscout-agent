@@ -89,7 +89,7 @@ func download(ctx context.Context, c *http.Client, u, path string) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("User-Agent", UserAgent)
 	resp, err := c.Do(req)
 	if err != nil {
 		return err

@@ -37,14 +37,18 @@ import (
 	osvdevclient "osv.dev/bindings/go/osvdev"
 
 	"github.com/attackscout/attackscout-agent/internal/inventory"
+	"github.com/attackscout/attackscout-agent/internal/ua"
 )
 
 // Default remote locations, used only by Update and Online.
 const (
 	DefaultArchiveHost = "https://osv-vulnerabilities.storage.googleapis.com"
 	DefaultAPI         = osvdevclient.DefaultBaseURL
-	userAgent          = "attackscout-agent"
 )
+
+// UserAgent names the tool and its version in every request of Update,
+// UpdateFeeds and Online; the command line sets it at start (ua.String).
+var UserAgent = ua.String("")
 
 // Vuln is one vulnerability affecting a component.
 type Vuln struct {
@@ -131,7 +135,7 @@ func (f factories) GRPCClientConn(string, ...grpc.DialOption) (grpc.ClientConnIn
 func localConfig(dir, remote string, download bool, c *http.Client) *config.PluginConfig {
 	return &config.PluginConfig{
 		ClientFactories: factories{c},
-		ProtoConfig: &cpb.PluginConfig{UserAgent: userAgent, PluginSpecific: []*cpb.PluginSpecificConfig{{
+		ProtoConfig: &cpb.PluginConfig{UserAgent: UserAgent, PluginSpecific: []*cpb.PluginSpecificConfig{{
 			Config: &cpb.PluginSpecificConfig_Osvlocal{Osvlocal: &cpb.OSVLocalConfig{Download: download, LocalPath: dir, RemoteHost: remote}},
 		}}},
 	}
@@ -193,7 +197,7 @@ func (o Online) Match(ctx context.Context, comps []inventory.Component) Result {
 		return r
 	}
 	c := &osvdevclient.OSVClient{HTTPClient: o.Client, Config: osvdevclient.DefaultConfig(), BaseHostURL: o.BaseURL}
-	c.Config.UserAgent = userAgent
+	c.Config.UserAgent = UserAgent
 	e := osvdev.NewWithClient(c, 2*time.Minute)
 	var all []int
 	for _, idx := range groups {
@@ -291,7 +295,7 @@ func upToDate(ctx context.Context, c *http.Client, u, path string) bool {
 	if err != nil {
 		return false
 	}
-	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("User-Agent", UserAgent)
 	resp, err := c.Do(req)
 	if err != nil {
 		return false
