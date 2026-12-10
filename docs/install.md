@@ -12,8 +12,8 @@ attackscout-agent is one static binary for Linux, macOS and Windows (amd64 and a
 | Red Hat, Rocky, AlmaLinux, Fedora, SUSE | `sudo dnf install ./attackscout-agent-0.3.0-1.x86_64.rpm` (or `zypper install`) |
 | Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.0_x86_64.apk` |
 | Arch Linux | `sudo pacman -U ./attackscout-agent-0.3.0-1-x86_64.pkg.tar.zst` |
-| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.3.0` |
-| PyPI (pip, pipx, uv) | `pipx install attackscout` (from the next release) |
+| Docker | `docker run --rm -v "$PWD:/src:ro" attackscout/agent` (Docker Hub), or `ghcr.io/attackscout/attackscout-agent:0.3.0` (GHCR) |
+| PyPI (pip, pipx, uv) | `pipx install attackscout` |
 | Go 1.26+ | `go install github.com/attackscout/attackscout-agent@latest` |
 | winget (Windows) | Coming soon: the package is not yet accepted in `microsoft/winget-pkgs`. Use the script or Scoop meanwhile. |
 | Binary | archives and `checksums.txt` on the [GitHub releases](https://github.com/AttackScout/attackscout-agent/releases) |
@@ -40,7 +40,7 @@ ATTACKSCOUT_VERSION=0.3.0 sh install.sh
 
 ## Docker
 
-The image runs as an unprivileged user and scans `/src` by default. Mount the directory read-only, and a volume for the databases:
+The image is published on Docker Hub (`attackscout/agent`) and GHCR (`ghcr.io/attackscout/attackscout-agent`); the commands below work with both names. It runs as an unprivileged user and scans `/src` by default. Mount the directory read-only, and a volume for the databases:
 
 ```sh
 docker run --rm -v attackscout-db:/home/scanner/.cache -v "$PWD:/src:ro" \

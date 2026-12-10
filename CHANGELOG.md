@@ -9,10 +9,19 @@ Every release has its own section: the release workflow refuses a tag without on
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-10
+
 ### Added
 
 - PyPI package `attackscout` (`pip install attackscout`, `pipx install attackscout`, `uv tool install attackscout`): one wheel per platform (manylinux and musllinux, macOS, Windows; amd64 and arm64) with the Go binary inside; the commands `attackscout` and `attackscout-agent` start it. Built by `scripts/build_wheels.py` (sources in `packaging/pypi`).
 - `.github/workflows/pypi.yml`: builds and tests the wheels at every `v*` tag and publishes them by PyPI trusted publishing (OIDC, no token). It publishes once the PyPI project exists and trusts this workflow.
+- Docker Hub image `attackscout/agent`, published with the GHCR image at every `v*` tag by the new `.github/workflows/docker.yml` (linux/amd64 and linux/arm64, tags `X.Y.Z`, `X.Y`, `latest`). The Docker Hub step is skipped, without failure, when the `DOCKERHUB_TOKEN` secret is absent. The image is tested (`version`, then a scan) before it is pushed.
+- README: a Docker section with examples.
+
+### Changed
+
+- `Dockerfile` is now multi-stage and builds the binary from the sources (it no longer needs a prebuilt binary); `.dockerignore` added. The image gets a home directory for the `scanner` user, so a mounted `/home/scanner/.cache` volume is writable.
+- The GHCR image is no longer built by goreleaser (`dockers_v2` removed): `docker.yml` publishes it, so the two registries always carry the same image.
 
 ## [0.3.0] - 2026-12-10
 
