@@ -61,6 +61,7 @@ Packages:
 | Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.3.0_amd64.deb` (from the release) |
 | Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.3.0-1.x86_64.rpm` (from the release) |
 | Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.0_x86_64.apk` (from the release) |
+| PyPI (pip, pipx, uv) | `pipx install attackscout` (wheel per platform, the Go binary inside; from the next release) |
 | Go 1.26+ | `go install github.com/attackscout/attackscout-agent@latest` |
 | Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.3.0` |
 | winget (Windows) | Coming soon: the package is not yet accepted in `microsoft/winget-pkgs`. Use the script or Scoop meanwhile. |

@@ -4,3 +4,8 @@
 *.test
 *.out
 coverage.*
+/packaging/pypi/dist/
+/packaging/pypi/build/
+/packaging/pypi/src/attackscout/bin/
+*.egg-info/
+__pycache__/

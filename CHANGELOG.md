@@ -9,6 +9,11 @@ Every release has its own section: the release workflow refuses a tag without on
 
 ## [Unreleased]
 
+### Added
+
+- PyPI package `attackscout` (`pip install attackscout`, `pipx install attackscout`, `uv tool install attackscout`): one wheel per platform (manylinux and musllinux, macOS, Windows; amd64 and arm64) with the Go binary inside; the commands `attackscout` and `attackscout-agent` start it. Built by `scripts/build_wheels.py` (sources in `packaging/pypi`).
+- `.github/workflows/pypi.yml`: builds and tests the wheels at every `v*` tag and publishes them by PyPI trusted publishing (OIDC, no token). It publishes once the PyPI project exists and trusts this workflow.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added
