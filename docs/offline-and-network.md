@@ -24,7 +24,7 @@ What one summary contains (schema 1, one `POST` to `https://attackscout.com/api/
 
 | Field | Example | Note |
 |---|---|---|
-| `agent_version`, `os`, `arch` | `0.2.6`, `linux`, `amd64` | |
+| `agent_version`, `os`, `arch` | `0.3.0`, `linux`, `amd64` | |
 | `command`, `duration_ms`, `cve_mode` | `scan`, `5300`, `offline` | |
 | `date` | `2026-12-02` | the day only |
 | `month_id` | `a1b2c3d4e5f6a7b8` | random, renewed each calendar month, to count distinct installs per month |
@@ -43,6 +43,8 @@ Never sent: host name, paths, file names, domain, IP address, file contents, use
 3. On the server: `attackscout-agent scan --db ./osv --root /var/www/site`
 
 Pick ecosystems with `--ecosystems npm,Packagist`. Without a database and without `--online`, the report says "CVEs not checked".
+
+Every request of these commands, and the anonymous summary below, carries the header `User-Agent: attackscout-agent/<version> (+https://github.com/AttackScout/attackscout-agent)`: the name of the tool, its version and where its source is. Nothing else identifies you or your server. `init` and `badge` use no network.
 
 ## How the guarantee is enforced
 

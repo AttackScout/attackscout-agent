@@ -1,6 +1,8 @@
 # GitHub Actions: scan a website repository for CVEs and upload SARIF to code scanning
 
-The `AttackScout/attackscout-agent` action installs the released binary (checked against `checksums.txt`), downloads the OSV, CISA KEV and endoflife.date data, scans the repository offline and uploads a SARIF report to the **Security > Code scanning** tab. Each CVE becomes an alert with its CVSS-based `security-severity`, the fixed version and a link to the advisory; vulnerabilities exploited in the wild (CISA KEV) are raised to critical.
+The `AttackScout/attackscout-agent` action installs the released binary (checked against `checksums.txt`), downloads the OSV, CISA KEV and endoflife.date data, scans the repository offline and uploads a SARIF report to the **Security > Code scanning** tab. It also writes the Markdown report to the **job summary** and, on a pull request, posts it as **one comment** that is updated at each run (never a new comment per push).
+
+`attackscout-agent init github` writes the workflow below for you. Each CVE becomes an alert with its CVSS-based `security-severity`, the fixed version and a link to the advisory; vulnerabilities exploited in the wild (CISA KEV) are raised to critical.
 
 ## Minimal workflow
 
@@ -17,13 +19,14 @@ on:
 permissions:
   contents: read
   security-events: write   # upload the SARIF report
+  pull-requests: write     # one comment per pull request, updated in place
 
 jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AttackScout/attackscout-agent@v0.2.6
+      - uses: AttackScout/attackscout-agent@v0.3.0
         with:
           fail-on: high
 ```
@@ -32,7 +35,7 @@ jobs:
 
 | Input | Default | Meaning |
 |---|---|---|
-| `version` | `latest` | Release to install, for example `0.2.6` |
+| `version` | `latest` | Release to install, for example `0.3.0` |
 | `path` | `.` | Directory scanned as web root and project |
 | `args` | | Extra `scan` arguments, for example `--nginx deploy/nginx --lang fr` |
 | `fail-on` | `high` | `critical`, `high`, `medium`, `low`, `info` or `none` |
@@ -40,9 +43,12 @@ jobs:
 | `ecosystems` | | OSV ecosystems to download, comma-separated; empty for the defaults |
 | `upload-sarif` | `true` | Upload to code scanning (needs `security-events: write`) |
 | `sarif-file` | `attackscout-agent.sarif` | Path of the report |
-| `category` | `attackscout-agent` | Code scanning category |
+| `category` | `attackscout-agent` | Code scanning category; also tells the pull request comments of several scans apart |
+| `summary` | `true` | Write the Markdown report to the job summary |
+| `pr-comment` | `auto` | On a `pull_request` event, post the Markdown report as one comment updated at each run; `false` turns it off. Needs `pull-requests: write`; pull requests from forks get a read-only token, so the action only warns |
+| `github-token` | `${{ github.token }}` | Token to download the release and to comment |
 
-Outputs: `sarif-file` and `exit-code`.
+Outputs: `sarif-file`, `exit-code` and `markdown-file` (the Markdown report).
 
 The SARIF report is uploaded even when the threshold fails the job, so the alerts are always visible. Private repositories need GitHub Advanced Security (or GitHub Code Security) for code scanning; set `upload-sarif: false` otherwise and keep the report with `actions/upload-artifact`.
 
@@ -50,8 +56,8 @@ The SARIF report is uploaded even when the threshold fails the job, so the alert
 
 ```yaml
       - run: |
-          curl -fsSLO https://github.com/AttackScout/attackscout-agent/releases/download/v0.2.6/attackscout-agent_0.2.6_linux_amd64.tar.gz
-          tar -xzf attackscout-agent_0.2.6_linux_amd64.tar.gz
+          curl -fsSLO https://github.com/AttackScout/attackscout-agent/releases/download/v0.3.0/attackscout-agent_0.3.0_linux_amd64.tar.gz
+          tar -xzf attackscout-agent_0.3.0_linux_amd64.tar.gz
           ./attackscout-agent db update
           ./attackscout-agent scan --root . --project . --format sarif --output results.sarif || true
           ./attackscout-agent scan --root . --project . --fail-on high

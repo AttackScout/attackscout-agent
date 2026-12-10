@@ -1,5 +1,5 @@
 name: AttackScout agent
-description: Scan a server from the inside: end-of-life software, CVEs (CISA KEV), exposed files, permissions, web config.
+description: "Scan a server from the inside: end-of-life software, CVEs (CISA KEV), exposed files, permissions, web config."
 author: AttackScout
 branding:
   icon: shield
@@ -7,7 +7,7 @@ branding:
 
 inputs:
   version:
-    description: attackscout-agent version to install (for example 0.2.6), or "latest".
+    description: attackscout-agent version to install (for example 0.3.0), or "latest".
     default: latest
   path:
     description: Directory to scan, used as the web root (--root) and as a project with lockfiles (--project).
@@ -33,6 +33,15 @@ inputs:
   category:
     description: Code scanning category, to tell several scans apart.
     default: attackscout-agent
+  summary:
+    description: Write the Markdown report to the job summary ("true" or "false").
+    default: "true"
+  pr-comment:
+    description: On a pull request, post the Markdown report as one comment, updated at each run ("auto" or "false"). Needs the pull-requests write permission.
+    default: auto
+  github-token:
+    description: Token used to download the release and to comment on the pull request.
+    default: ${{ github.token }}
 
 outputs:
   sarif-file:
@@ -41,6 +50,9 @@ outputs:
   exit-code:
     description: Exit code of the scan (0 nothing above the threshold, 1 a finding reached --fail-on).
     value: ${{ steps.scan.outputs.exit-code }}
+  markdown-file:
+    description: Path of the Markdown report (empty with an agent older than 0.3.0).
+    value: ${{ steps.scan.outputs.markdown-file }}
 
 runs:
   using: composite
@@ -49,7 +61,7 @@ runs:
       shell: bash
       env:
         AS_VERSION: ${{ inputs.version }}
-        GH_TOKEN: ${{ github.token }}
+        GH_TOKEN: ${{ inputs.github-token }}
       run: |
         set -euo pipefail
         case "${RUNNER_OS}" in
@@ -112,7 +124,46 @@ runs:
         # the text report goes to the job log
         # shellcheck disable=SC2086
         attackscout-agent scan --root "${AS_PATH}" --project "${AS_PATH}" --no-audit-link ${AS_ARGS} || true
+        # the Markdown report feeds the job summary and the pull request comment
+        md="${RUNNER_TEMP}/attackscout-agent.md"
+        # shellcheck disable=SC2086
+        attackscout-agent scan --root "${AS_PATH}" --project "${AS_PATH}" --format markdown --output "${md}" --quiet ${AS_ARGS}
+        if [ $? -le 1 ] && [ -s "${md}" ]; then
+          echo "markdown-file=${md}" >> "${GITHUB_OUTPUT}"
+        fi
         if [ "${code}" -ge 2 ]; then exit "${code}"; fi
+
+    - name: Job summary
+      if: always() && inputs.summary == 'true' && steps.scan.outputs.markdown-file != ''
+      shell: bash
+      env:
+        AS_MD: ${{ steps.scan.outputs.markdown-file }}
+      run: cat "${AS_MD}" >> "${GITHUB_STEP_SUMMARY}"
+
+    - name: Pull request comment
+      if: >-
+        always() && inputs.pr-comment != 'false' && steps.scan.outputs.markdown-file != '' &&
+        (github.event_name == 'pull_request' || github.event_name == 'pull_request_target')
+      shell: bash
+      env:
+        AS_MD: ${{ steps.scan.outputs.markdown-file }}
+        AS_PR: ${{ github.event.pull_request.number }}
+        AS_REPO: ${{ github.repository }}
+        AS_CATEGORY: ${{ inputs.category }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        set -uo pipefail
+        # one comment per pull request and category, found by its marker and updated in place
+        marker="<!-- attackscout-agent:${AS_CATEGORY} -->"
+        body="${RUNNER_TEMP}/attackscout-agent-comment.md"
+        { echo "${marker}"; cat "${AS_MD}"; } > "${body}"
+        id="$(gh api --paginate "repos/${AS_REPO}/issues/${AS_PR}/comments" --jq ".[] | select(.body | startswith(\"${marker}\")) | .id" 2>/dev/null | head -n 1)"
+        if [ -n "${id}" ]; then
+          gh api --method PATCH "repos/${AS_REPO}/issues/comments/${id}" -F "body=@${body}" > /dev/null && exit 0
+        else
+          gh api --method POST "repos/${AS_REPO}/issues/${AS_PR}/comments" -F "body=@${body}" > /dev/null && exit 0
+        fi
+        echo "::warning::attackscout-agent could not comment on the pull request (add 'pull-requests: write' to the workflow permissions; pull requests from forks get a read-only token). The report is in the job summary."
 
     - name: Upload SARIF to GitHub code scanning
       if: always() && inputs.upload-sarif == 'true' && steps.scan.outputs.sarif-file != ''
@@ -127,5 +178,5 @@ runs:
       env:
         AS_FAIL_ON: ${{ inputs.fail-on }}
       run: |
-        echo "::error::attackscout-agent found at least one ${AS_FAIL_ON} finding (see the Security tab)"
+        echo "::error::attackscout-agent found at least one ${AS_FAIL_ON} finding (see the job summary and the Security tab)"
         exit 1

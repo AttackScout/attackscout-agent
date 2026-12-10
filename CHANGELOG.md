@@ -9,6 +9,24 @@ Every release has its own section: the release workflow refuses a tag without on
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
+### Added
+
+- `scan --format markdown` (or `md`): a report ready to paste into a pull request, an issue or a CI job summary: the count per severity, the vulnerabilities exploited in the wild, a table of the findings (severity, finding with its advisory link, where, fix; at most 50 rows), the link to the free external audit (hidden by `--no-audit-link`) and the version of the tool. English or French (`--lang`).
+- GitHub Action: the Markdown report goes to the job summary (`summary`, default `true`) and, on a pull request, to one comment updated at each run, never a new one per push (`pr-comment`, default `auto`; needs `pull-requests: write`, and only warns on a read-only token). New inputs `summary`, `pr-comment`, `github-token`; new output `markdown-file`. The SARIF upload is unchanged.
+- `init github|gitlab`: writes a ready-to-use CI file pinned to the running version: `.github/workflows/attackscout-agent.yml` (push, pull request, every Monday; SARIF, job summary, pull request comment, fails on `high`) or `.gitlab-ci.yml`. Never overwrites a file without `--force`; `--stdout` prints it; `--dir` sets the repository root.
+- `badge`: prints the code of a README badge that links to the tool (`--format markdown|html|url`); with `--report FILE` it shows the state of a JSON report (`no high finding`, `2 high`, `1 critical`). Static shields.io image computed locally: no network. Coming soon: `--domain`, the grade badge of a domain on attackscout.com.
+
+### Changed
+
+- Every request (`db update`, `--online`, the anonymous summary sent only after a yes) carries `User-Agent: attackscout-agent/<version> (+https://github.com/AttackScout/attackscout-agent)` instead of `attackscout-agent` without a version. Nothing else is added: no identifier, no hidden telemetry. Documented in the README and `docs/offline-and-network.md`.
+- The README, `docs/github-actions.md` and the command line reference describe the Markdown report, the pull request comment, `init` and `badge`.
+
+### Fixed
+
+- `action.yml`: the description is quoted, so the metadata is valid YAML (it contains a colon).
+
 ## [0.2.6] - 2026-12-04
 
 ### Changed
@@ -98,7 +116,8 @@ Every release has its own section: the release workflow refuses a tag without on
 
 - First release: end of life, CVEs (OSV) in lockfiles, sensitive files, permissions, web server headers, `wp-config.php` and certificates. Read only, no network by default.
 
-[Unreleased]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.6...HEAD
+[Unreleased]: https://github.com/AttackScout/attackscout-agent/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.6...v0.3.0
 [0.2.6]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.3...v0.2.4
