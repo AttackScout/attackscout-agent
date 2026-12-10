@@ -9,6 +9,11 @@ Every release has its own section: the release workflow refuses a tag without on
 
 ## [Unreleased]
 
+### Changed
+
+- README: PyPI and Docker Hub badges, `pip install attackscout` in the install table (the package is published since 0.3.1).
+- winget: manifests for 0.3.1 in `packaging/winget` (hashes from the release `checksums.txt`), ready for a pull request to `microsoft/winget-pkgs`; the French README no longer announces winget as available.
+
 ## [0.3.1] - 2026-12-10
 
 ### Added

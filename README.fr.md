@@ -7,6 +7,9 @@
 
 [English](README.md) | [Documentation (en anglais)](docs/index.md)
 
+[![PyPI](https://img.shields.io/pypi/v/attackscout)](https://pypi.org/project/attackscout/)
+[![Docker Hub](https://img.shields.io/docker/v/attackscout/agent?sort=semver&label=docker%20hub)](https://hub.docker.com/r/attackscout/agent)
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/install.sh | sh && attackscout-agent db update && attackscout-agent scan --explain --lang fr
 ```
