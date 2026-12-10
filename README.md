@@ -5,6 +5,8 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/attackscout/attackscout-agent.svg)](https://pkg.go.dev/github.com/attackscout/attackscout-agent)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Downloads](https://img.shields.io/github/downloads/AttackScout/attackscout-agent/total)](https://github.com/AttackScout/attackscout-agent/releases)
+[![PyPI](https://img.shields.io/pypi/v/attackscout)](https://pypi.org/project/attackscout/)
+[![Docker Hub](https://img.shields.io/docker/v/attackscout/agent?sort=semver&label=docker%20hub)](https://hub.docker.com/r/attackscout/agent)
 
 [Français](README.fr.md) | [Documentation](docs/index.md)
 
@@ -62,7 +64,7 @@ Packages:
 | Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.3.1_amd64.deb` (from the release) |
 | Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.3.1-1.x86_64.rpm` (from the release) |
 | Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.1_x86_64.apk` (from the release) |
-| PyPI (pip, pipx, uv) | `pipx install attackscout` (wheel per platform, the Go binary inside; from the next release) |
+| PyPI (pip, pipx, uv) | `pipx install attackscout` or `pip install attackscout` (wheel per platform, the Go binary inside; since 0.3.1) |
 | Go 1.26+ | `go install github.com/attackscout/attackscout-agent@latest` |
 | Docker | `docker run --rm -v "$PWD:/src:ro" attackscout/agent` (Docker Hub), or `ghcr.io/attackscout/attackscout-agent:0.3.1` (GHCR) |
 | winget (Windows) | Coming soon: the package is not yet accepted in `microsoft/winget-pkgs`. Use the script or Scoop meanwhile. |

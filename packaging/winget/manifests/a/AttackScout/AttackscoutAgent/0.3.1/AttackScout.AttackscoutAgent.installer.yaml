@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.9.0.schema.json
+# The SHA256 values come from checksums.txt of the GitHub release:
+# run packaging/winget/fill-checksums.ps1 after the release is published.
+PackageIdentifier: AttackScout.AttackscoutAgent
+PackageVersion: 0.3.1
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: attackscout-agent.exe
+    PortableCommandAlias: attackscout-agent
+ReleaseDate: 2026-12-10
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/AttackScout/attackscout-agent/releases/download/v0.3.1/attackscout-agent_0.3.1_windows_amd64.zip
+    InstallerSha256: 07029C05CDBECD75B0DD56F3E18C9FDA41140A84F4512BB8E2199C8831BE99E7
+  - Architecture: arm64
+    InstallerUrl: https://github.com/AttackScout/attackscout-agent/releases/download/v0.3.1/attackscout-agent_0.3.1_windows_arm64.zip
+    InstallerSha256: 5E79C05DFABDBD675823B0A81042F4913FB894662F699EE3232D8D8BE572F042
+ManifestType: installer
+ManifestVersion: 1.9.0
