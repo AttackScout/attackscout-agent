@@ -1,0 +1,97 @@
+name: Docker image
+
+# Builds the image from the sources (Dockerfile) when a version tag is pushed
+# and publishes it, for linux/amd64 and linux/arm64, to:
+#   - GHCR: ghcr.io/attackscout/attackscout-agent (GITHUB_TOKEN, no secret);
+#   - Docker Hub: attackscout/agent, only if the secret DOCKERHUB_TOKEN exists
+#     (an access token with read/write rights). The user name is the variable
+#     DOCKERHUB_USERNAME, "attackscout" by default. Without the secret the Docker
+#     Hub step is skipped, the job does not fail.
+# Can also be run by hand ("Run workflow"): it then builds and tests only.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || 'attackscout' }}
+      PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Image names
+        id: names
+        run: |
+          images=ghcr.io/attackscout/attackscout-agent
+          if [ -n "${DOCKERHUB_TOKEN}" ]; then
+            images="${images}
+          attackscout/agent"
+          else
+            echo "::notice::DOCKERHUB_TOKEN absent: Docker Hub is skipped, only GHCR is published."
+          fi
+          {
+            echo "images<<EOF"
+            echo "${images}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - name: Login to GHCR
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Login to Docker Hub
+        if: env.PUBLISH == 'true' && env.DOCKERHUB_TOKEN != ''
+        uses: docker/login-action@v3
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
+      - name: Tags and labels
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.names.outputs.images }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+          labels: |
+            org.opencontainers.image.title=attackscout-agent
+            org.opencontainers.image.licenses=MIT
+      - name: Version number
+        id: version
+        run: echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      # The image must start and report its version before it is pushed.
+      - name: Build for the runner and test it
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: attackscout-agent:test
+          build-args: VERSION=${{ steps.version.outputs.value }}
+      - name: Smoke test
+        run: |
+          docker run --rm attackscout-agent:test version
+          docker run --rm -v "$PWD/testdata:/src:ro" attackscout-agent:test scan --root /src --project /src --format json > /dev/null
+      - name: Build and push
+        if: env.PUBLISH == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: VERSION=${{ steps.version.outputs.value }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

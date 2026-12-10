@@ -1,8 +1,9 @@
 # Release configuration, run by .github/workflows/release.yml when a v* tag is
 # pushed (or by hand: "goreleaser release --clean"). Nothing is published by
 # this file alone. Publishing needs:
-#   - GITHUB_TOKEN with access to AttackScout/attackscout-agent (release, and
-#     the ghcr.io image with the packages: write permission);
+#   - GITHUB_TOKEN with access to AttackScout/attackscout-agent (release);
+#     the container image is not built here: .github/workflows/docker.yml
+#     builds the Dockerfile and pushes it to Docker Hub and GHCR;
 #   - HOMEBREW_TAP_GITHUB_TOKEN for AttackScout/homebrew-tap (cask);
 #   - SCOOP_BUCKET_GITHUB_TOKEN for AttackScout/scoop-bucket (manifest);
 #   - optional: AUR_KEY (SSH key of the AUR account) for attackscout-agent-bin;
@@ -118,24 +119,6 @@ scoops:
     description: Read-only website security check from inside the server (CVE, KEV, end of life, exposed files)
     license: MIT
     commit_msg_template: "attackscout-agent {{ .Tag }}"
-
-dockers_v2:
-  - id: image
-    dockerfile: Dockerfile
-    images:
-      - ghcr.io/attackscout/attackscout-agent
-    tags:
-      - "{{ .Version }}"
-      - latest
-    platforms:
-      - linux/amd64
-      - linux/arm64
-    labels:
-      org.opencontainers.image.title: attackscout-agent
-      org.opencontainers.image.version: "{{ .Version }}"
-      org.opencontainers.image.revision: "{{ .FullCommit }}"
-      org.opencontainers.image.source: https://github.com/AttackScout/attackscout-agent
-      org.opencontainers.image.licenses: MIT
 
 aurs:
   - name: attackscout-agent-bin
