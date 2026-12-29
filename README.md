@@ -1,5 +1,7 @@
 # attackscout-agent: website security check from the server (self-hosted security audit CLI)
 
+This tool checks a website from inside its server. It complements [AttackScout](https://attackscout.com/en?utm_source=attackscout-agent&utm_medium=readme&utm_campaign=readme&utm_content=top), which audits what the Internet sees of a domain. This tool is separate and free; it is not part of the AttackScout service.
+
 [![CI](https://github.com/AttackScout/attackscout-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/AttackScout/attackscout-agent/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/AttackScout/attackscout-agent)](https://github.com/AttackScout/attackscout-agent/releases)
 [![Go Reference](https://pkg.go.dev/badge/github.com/attackscout/attackscout-agent.svg)](https://pkg.go.dev/github.com/attackscout/attackscout-agent)
@@ -23,8 +25,6 @@ curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/
 - **One static binary**, written in Go. No agent, no account, no service to install.
 - **Explained for everyone.** `--explain` adds, under each finding, what is wrong in plain words, the business risk, the first step and a guide: for the developer and for the manager who just became responsible for security.
 - **Prioritised.** CVEs exploited in the wild (CISA KEV) first, then by [EPSS](https://www.first.org/epss/) probability of exploitation and CVSS score. `affected CVE-...` answers "is this server hit by today's CVE?" in one command; `--baseline` shows only what is new since the last scan, and `diff` compares two reports (new, fixed, unchanged), with a Markdown output ready for a pull request comment.
-
-It complements [AttackScout](https://attackscout.com/en?utm_source=attackscout-agent&utm_medium=readme&utm_campaign=readme), which audits what the Internet sees of a domain. This tool is separate and free; it is not part of the AttackScout service.
 
 ## Contents
 
