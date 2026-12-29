@@ -1,5 +1,7 @@
 # attackscout-agent : vérifier la sécurité d'un site web depuis le serveur (audit de sécurité auto-hébergé en ligne de commande)
 
+Cet outil vérifie un site web depuis l'intérieur de son serveur. Il complète [AttackScout](https://attackscout.com/fr?utm_source=attackscout-agent&utm_medium=readme&utm_campaign=readme&utm_content=top), qui audite ce qu'Internet voit d'un domaine. Cet outil est à part et gratuit ; il ne fait pas partie du service AttackScout.
+
 [![CI](https://github.com/AttackScout/attackscout-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/AttackScout/attackscout-agent/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/AttackScout/attackscout-agent)](https://github.com/AttackScout/attackscout-agent/releases)
 [![Go Reference](https://pkg.go.dev/badge/github.com/attackscout/attackscout-agent.svg)](https://pkg.go.dev/github.com/attackscout/attackscout-agent)
@@ -23,8 +25,6 @@ curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/
 - **Un seul binaire statique**, écrit en Go. Pas d'agent, pas de compte, pas de service à installer.
 - **Expliqué pour tous.** `--explain` ajoute sous chaque constat ce qui pèche en mots simples, le risque pour l'activité, la première action et un guide : pour le développeur, et pour le dirigeant devenu responsable de la sécurité du jour au lendemain.
 - **Priorisé.** Les CVE exploitées activement (liste KEV de la CISA) d'abord, puis par probabilité d'exploitation [EPSS](https://www.first.org/epss/) et score CVSS. `affected CVE-...` répond en une commande à « ce serveur est-il touché par la CVE du jour ? » ; `--baseline` n'affiche que ce qui est nouveau depuis la dernière analyse, et `diff` compare deux rapports (nouveaux, corrigés, inchangés), avec une sortie Markdown prête pour un commentaire de pull request.
-
-Il complète [AttackScout](https://attackscout.com/fr?utm_source=attackscout-agent&utm_medium=readme&utm_campaign=readme), qui audite ce qu'Internet voit d'un domaine. Cet outil est à part et gratuit ; il ne fait pas partie du service AttackScout.
 
 ## Sommaire
 
