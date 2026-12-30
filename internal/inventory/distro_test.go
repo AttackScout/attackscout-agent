@@ -82,6 +82,12 @@ func TestForeign(t *testing.T) {
 	}{
 		{"Ubuntu", &dpkgmeta.Metadata{Maintainer: ubuntu, PackageVersion: "3.0.13-0ubuntu3.5"}, false},
 		{"Ubuntu", &dpkgmeta.Metadata{Maintainer: "Canonical Kernel Team <kernel-team@canonical.com>", PackageVersion: "6.8.0-31.31"}, false},
+		// apt of an up-to-date 24.04, maintained in Debian and built by Ubuntu
+		{"Ubuntu", &dpkgmeta.Metadata{Maintainer: "APT Development Team <deity@lists.debian.org>", PackageVersion: "2.8.4ubuntu0.1"}, false},
+		{"Ubuntu", &dpkgmeta.Metadata{Maintainer: "NemOS Team <nemos-team@lists.launchpad.net>", PackageVersion: "1.0"}, false},
+		{"Ubuntu", &dpkgmeta.Metadata{Maintainer: "Debian PHP Maintainers <team+pkg-php@tracker.debian.org>", PackageVersion: "8.3.9-1+ubuntu24.04.1+deb.sury.org+1"}, true},
+		{"Ubuntu", &dpkgmeta.Metadata{Maintainer: "Debian PostgreSQL Maintainers <team+postgresql@tracker.debian.org>", PackageVersion: "16.3-1.pgdg24.04+1"}, true},
+		{"Ubuntu", &dpkgmeta.Metadata{Maintainer: "GitHub", PackageVersion: "2.60.0"}, true},
 		{"Ubuntu", &dpkgmeta.Metadata{Maintainer: "Docker <support@docker.com>", PackageVersion: "5:26.1.0-1~ubuntu.24.04~noble"}, true},
 		{"Ubuntu", &dpkgmeta.Metadata{Maintainer: ubuntu, PackageVersion: "1.2-0ubuntu1~ppa1"}, true},
 		{"Debian", &dpkgmeta.Metadata{Maintainer: "Debian PHP Maintainers <team+pkg-php@tracker.debian.org>", PackageVersion: "8.3.9-1+0~20240706.14+debian12~1.gbpa1"}, true},

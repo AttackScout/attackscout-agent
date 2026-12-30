@@ -9,6 +9,10 @@ Every release has its own section: the release workflow refuses a tag without on
 
 ## [Unreleased]
 
+### Fixed
+
+- Ubuntu 24.04, up to date: `apt` and `libapt-pkg` were announced as packages from another source and not checked, because their maintainer has a Debian address.
+
 ## [0.3.2] - 2026-12-30
 
 **Who is concerned:** everyone who scanned the system packages of a server with 0.2.0 to 0.3.1. On **Ubuntu**, the report said "no known CVE" for every package, whatever its state: that was false. `affected CVE-...` also answered "not affected" for Ubuntu packages. On **Rocky Linux**, about half of the packages to update were missed, and some were reported by mistake; on **Red Hat**, about a quarter of the packages reported were up to date. On Debian, Alpine and AlmaLinux the CVEs were found, but often without the version that fixes them, and those exploited in the wild (CISA KEV) were not flagged. Upgrade, run `attackscout-agent db update`, then scan again. The CVEs of lockfiles (npm, Composer, PyPI, NuGet, Go, RubyGems, Maven) were not concerned.
