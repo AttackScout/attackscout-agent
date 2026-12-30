@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -333,15 +334,17 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	if *apache == "" {
 		*apache = firstDir(e.apache)
 	}
+	var others []string
 	if *root == "" {
-		*root = detectRoot(*nginx, *apache, e)
+		*root, others = detectRoot(*nginx, *apache, e)
 	}
+	dirs := withProjects(*root, append(append([]string{}, projects...), others...))
 	dbDir, dbErr := database(*db, *online, stderr)
 	var m vulns.Matcher = vulns.Offline{Dir: dbDir, Err: dbErr, Now: e.now()}
 	if *online {
 		m = onlineMatcher()
 	}
-	o := scan.Options{Root: *root, Projects: projects, Nginx: *nginx, Apache: *apache, Certs: certs,
+	o := scan.Options{Root: *root, Projects: dirs, OtherSites: others, Nginx: *nginx, Apache: *apache, Certs: certs,
 		Now: e.now(), Exec: e.exec, PHPHintDirs: e.phpDirs, Matcher: m, GOOS: e.goos,
 		EOL: eol.Load(dbDir), KEV: vulns.LoadKEV(dbDir), SysRoot: *sysroot,
 		EPSS: func(w map[string]bool) (vulns.EPSS, bool) { return vulns.LoadEPSS(dbDir, w) }}
@@ -534,16 +537,57 @@ func looksLikeSite(dir string) bool {
 }
 
 // detectRoot picks the web root: from the server configuration, then the
-// usual places, then the current directory.
-func detectRoot(nginx, apache string, e env) string {
+// usual places, then the current directory. others are the other sites of the
+// configuration: their packages are read too.
+func detectRoot(nginx, apache string, e env) (root string, others []string) {
 	w := scan.LoadWebConfig(nginx, apache, "")
-	for _, r := range append(append([]string{}, w.Roots...), e.roots...) {
+	for _, r := range w.Roots {
+		if !looksLikeSite(r) {
+			continue
+		}
+		if root == "" {
+			root = r
+		} else {
+			others = append(others, r)
+		}
+	}
+	if root != "" {
+		return root, others
+	}
+	for _, r := range e.roots {
 		if looksLikeSite(r) {
-			return r
+			return r, nil
 		}
 	}
 	if wd, err := e.getwd(); err == nil && looksLikeSite(wd) {
-		return wd
+		return wd, nil
 	}
-	return ""
+	return "", nil
+}
+
+// publicDirs are the names that the frameworks give to the web root inside of
+// the project: public (Laravel, Symfony, Rails), web (Drupal, Yii), pub
+// (Magento), webroot (CakePHP)... The packages are listed one level above.
+var publicDirs = map[string]bool{"public": true, "web": true, "pub": true, "webroot": true, "docroot": true, "wwwroot": true, "dist": true, "build": true}
+
+// projectMarkers tell that a directory is the one of a project.
+var projectMarkers = []string{"composer.json", "composer.lock", "package.json", "Gemfile", "requirements.txt", "pyproject.toml", "go.mod", "pom.xml"}
+
+// withProjects adds the project around each web root to the directories to read.
+func withProjects(root string, dirs []string) []string {
+	out := dirs
+	for _, d := range append([]string{root}, dirs...) {
+		d = filepath.Clean(d)
+		up := filepath.Dir(d)
+		if !publicDirs[strings.ToLower(filepath.Base(d))] || slices.ContainsFunc(out, func(o string) bool { return filepath.Clean(o) == up }) {
+			continue
+		}
+		if slices.ContainsFunc(projectMarkers, func(m string) bool {
+			_, err := os.Stat(filepath.Join(up, m))
+			return !disk.IsAbsent(err)
+		}) {
+			out = append(out, up)
+		}
+	}
+	return out
 }

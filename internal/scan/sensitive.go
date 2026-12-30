@@ -85,11 +85,11 @@ func classify(name string, dir, atRoot bool) *sensitiveRule {
 }
 
 // CheckSensitive reports sensitive files in the web root. It reads names
-// only: the content of a file is never opened. within are the other
-// directories of the same scan. log receives the directories not read.
-func CheckSensitive(root string, log *disk.Log, within ...string) []Finding {
+// only: the content of a file is never opened. log receives the directories not
+// read, and the links that lead out of the root: the server follows them.
+func CheckSensitive(root string, log *disk.Log) []Finding {
 	var out []Finding
-	walk := disk.Walker{Root: root, MaxDepth: maxDepth, MaxFiles: maxFiles, Within: within, Log: log}
+	walk := disk.Walker{Root: root, MaxDepth: maxDepth, MaxFiles: maxFiles, Log: log}
 	_ = walk.Do(func(e disk.Entry) bool {
 		if r := classify(e.Name, e.Dir, e.Depth == 0); r != nil {
 			out = append(out, Finding{ID: r.id, Severity: r.severity, Path: e.Path,

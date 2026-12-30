@@ -100,6 +100,49 @@ func TestAffectedUnread(t *testing.T) {
 	}
 }
 
+// "affected CVE-..." alone, on a server: the tool finds the sites, and says
+// "not affected" only for the languages that it met there.
+func TestAffectedDetectedSites(t *testing.T) {
+	db := localDB(t)
+	put(t, vulns.ArchivePath(db, "Maven"), zipOf(t, map[string]string{
+		"GHSA-jfh8-c2jp-5v3q.json": `{"id":"GHSA-jfh8-c2jp-5v3q","aliases":["CVE-2021-44228"],"affected":[{"package":{"ecosystem":"Maven","name":"org.apache.logging.log4j:log4j-core"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"2.0.0"},{"fixed":"2.15.0"}]}]}]}`}))
+	for name, c := range map[string]struct {
+		files map[string]string
+		conf  []string // web roots
+		cve   string
+		want  int
+		says  string
+	}{
+		"the project is above the web root": {map[string]string{"app/public/index.php": "", "app/package.json": "{}", "app/package-lock.json": lockOld}, []string{"app/public"}, lodashCVE, ExitFindings, "4.17.20"},
+		"above, fixed":                      {map[string]string{"app/public/index.php": "", "app/package.json": "{}", "app/package-lock.json": lockNew}, []string{"app/public"}, lodashCVE, ExitOK, "4.17.21"},
+		"the second site":                   {map[string]string{"a/index.php": "", "a/package-lock.json": lockNew, "b/index.php": "", "b/package-lock.json": lockOld}, []string{"a", "b"}, lodashCVE, ExitFindings, "4.17.20"},
+		"another language":                  {map[string]string{"a/index.php": "", "a/package-lock.json": lockNew}, []string{"a"}, "CVE-2021-44228", ExitUnknown, "Maven"},
+	} {
+		dir := tree(t, c.files)
+		conf := ""
+		for _, r := range c.conf {
+			conf += "server {\n  root \"" + filepath.ToSlash(filepath.Join(dir, r)) + "\";\n}\n"
+		}
+		e := testEnv()
+		e.nginx = []string{tree(t, map[string]string{"nginx.conf": conf})}
+		code, out, _ := runT(t, e, "affected", c.cve, "--db", db, "--sysroot", "")
+		if code != c.want || !strings.Contains(out, c.says) {
+			t.Errorf("%s: exit %d, want %d\n%s", name, code, c.want, out)
+		}
+		// the other sites are not checked for exposed files: never "pass"
+		_, out, _ = runT(t, e, "scan", "--db", db, "--sysroot", "", "--json", "--quiet")
+		for _, id := range []string{"sensitive-files", "phpinfo", "wp-config"} {
+			if st, _ := checkStatus(t, out, id); (st == "partial") != (len(c.conf) > 1) {
+				t.Errorf("%s: %s is %s", name, id, st)
+			}
+		}
+	}
+	// the directory named by the user: nothing else to look at
+	if code, out := ask(t, "CVE-2021-44228", db, "--project", tree(t, map[string]string{"package-lock.json": lockNew})); code != ExitOK {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+}
+
 func checkStatus(t *testing.T, out, id string) (status, note string) {
 	t.Helper()
 	var r struct {

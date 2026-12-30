@@ -41,6 +41,7 @@ const (
 	NoLockfile  = "no_lockfile"  // installed packages, without the file that lists them
 	Manifest    = "manifest"     // names the packages wanted, without a lockfile
 	Unsupported = "unsupported"  // format that this tool does not read
+	OtherSite   = "other_site"   // another web root of the server
 	Account     = "other_user"   // belongs to another account
 	Writable    = "all_writable" // every account can change it
 )
@@ -406,6 +407,12 @@ func (w Walker) Do(fn func(e Entry) bool) error {
 		}
 		return fs.SkipDir
 	})
+}
+
+// Inside tells whether a link leads to a place under root.
+func Inside(link, root string) bool {
+	real, err := filepath.EvalSymlinks(root)
+	return err == nil && inside(link, []string{real})
 }
 
 // inside tells whether a link leads to a place that is read anyway.

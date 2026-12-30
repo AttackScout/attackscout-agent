@@ -25,9 +25,9 @@ var (
 // page prints the configuration, paths and environment of the server. The
 // files named phpinfo.php or info.php are already reported by name. log
 // receives what could not be read, not the files left out by design.
-func CheckPHPInfo(root string, log *disk.Log, within ...string) []Finding {
+func CheckPHPInfo(root string, log *disk.Log) []Finding {
 	var out []Finding
-	walk := disk.Walker{Root: root, MaxDepth: phpinfoMaxDepth, Shallow: true, MaxFiles: maxFiles, Within: within, Log: log}
+	walk := disk.Walker{Root: root, MaxDepth: phpinfoMaxDepth, Shallow: true, MaxFiles: maxFiles, Log: log}
 	_ = walk.Do(func(e disk.Entry) bool {
 		if e.Dir {
 			return !phpinfoSkip[strings.ToLower(e.Name)] && !strings.HasPrefix(e.Name, ".")

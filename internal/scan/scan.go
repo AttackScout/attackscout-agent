@@ -128,12 +128,15 @@ type Report struct {
 type Options struct {
 	Root     string   // web root
 	Projects []string // other project directories
-	Nginx    string   // nginx configuration directory
-	Apache   string   // Apache configuration directory
-	Certs    []string // PEM files
-	Now      time.Time
-	EOL      *eol.Table
-	Exec     inventory.Exec
+	// OtherSites are the other web roots of the server configuration: only
+	// their packages are read, with Projects.
+	OtherSites []string
+	Nginx      string   // nginx configuration directory
+	Apache     string   // Apache configuration directory
+	Certs      []string // PEM files
+	Now        time.Time
+	EOL        *eol.Table
+	Exec       inventory.Exec
 	// PHPHintDirs are directories whose names reveal PHP versions (/etc/php).
 	PHPHintDirs []string
 	// Matcher looks up CVEs; nil means not checked.
@@ -191,6 +194,9 @@ func Run(ctx context.Context, o Options) Report {
 	site := func(id string, check func(log *disk.Log) []Finding) {
 		log := &disk.Log{}
 		fs := check(log)
+		for _, d := range o.OtherSites {
+			log.Add(disk.Unread{Path: d, Code: disk.OtherSite})
+		}
 		missing.Add(log.List()...)
 		if n := log.Len(); n > 0 {
 			add(id, fs, Partial, i18n.M("note.unread", n), n)
@@ -262,8 +268,8 @@ func Run(ctx context.Context, o Options) Report {
 			add(id, nil, NotChecked, u.Message(), 1)
 		}
 	} else {
-		site("sensitive-files", func(l *disk.Log) []Finding { return CheckSensitive(o.Root, l, o.Projects...) })
-		site("phpinfo", func(l *disk.Log) []Finding { return CheckPHPInfo(o.Root, l, o.Projects...) })
+		site("sensitive-files", func(l *disk.Log) []Finding { return CheckSensitive(o.Root, l) })
+		site("phpinfo", func(l *disk.Log) []Finding { return CheckPHPInfo(o.Root, l) })
 		if o.GOOS == "windows" {
 			add("permissions", nil, NotApplicable, i18n.M("note.perms.windows"), 0)
 		} else {
@@ -273,6 +279,8 @@ func Run(ctx context.Context, o Options) Report {
 		wp := CheckWPConfig(o.Root, log)
 		missing.Add(log.List()...)
 		switch {
+		case len(o.OtherSites) > 0 && log.Len() == 0:
+			add("wp-config", wp, Partial, i18n.M("note.unread", len(o.OtherSites)), len(o.OtherSites))
 		case FindWPConfig(o.Root) == "":
 			add("wp-config", nil, NotApplicable, i18n.M("note.wpconfig.none"), 0)
 		case log.Len() > 0:

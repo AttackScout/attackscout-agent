@@ -50,6 +50,21 @@ func within(t *testing.T, args ...string) (int, string) {
 	}
 }
 
+// The server follows a link out of the web root, and --project reads only the
+// packages of the other place.
+func TestScanLinkOutOfTheRoot(t *testing.T) {
+	root, other := tree(t, map[string]string{"index.php": ""}), tree(t, map[string]string{".env": "X=1"})
+	if err := os.Symlink(other, filepath.Join(root, "files")); err != nil {
+		t.Fatal(err)
+	}
+	_, out, _ := runT(t, testEnv(), "scan", "--json", "--quiet", "--sysroot", "", "--db", t.TempDir(), "--root", root, "--project", other)
+	for _, id := range []string{"sensitive-files", "phpinfo", "permissions"} {
+		if st, _ := checkStatus(t, out, id); st != "partial" {
+			t.Errorf("%s is %s", id, st)
+		}
+	}
+}
+
 func TestAffectedForbidden(t *testing.T) {
 	for _, p := range []string{"b/package-lock.json", "b"} {
 		dir := tree(t, map[string]string{"a/package-lock.json": lockNew, "b/package-lock.json": lockOld})

@@ -123,15 +123,18 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 	warnAbsent(stderr, *root, "", "", projects, *sysroot)
 	start := e.now()
 	nginx, apache := firstDir(e.nginx), firstDir(e.apache)
+	named := *root != "" || len(projects) > 0
+	var others []string
 	if *root == "" {
-		*root = detectRoot(nginx, apache, e)
+		*root, others = detectRoot(nginx, apache, e)
 	}
+	dirs := withProjects(*root, append(append([]string{}, projects...), others...))
 	dbDir, dbErr := database(*db, *online, stderr)
 	var m matcher = vulns.Offline{Dir: dbDir, Err: dbErr, Now: e.now()}
 	if *online {
 		m = onlineMatcher()
 	}
-	rep := scan.Run(context.Background(), scan.Options{Root: *root, Projects: projects, Nginx: nginx, Apache: apache,
+	rep := scan.Run(context.Background(), scan.Options{Root: *root, Projects: dirs, Nginx: nginx, Apache: apache,
 		Now: e.now(), Exec: e.exec, PHPHintDirs: e.phpDirs, Matcher: m, GOOS: e.goos,
 		EOL: eol.Load(dbDir), KEV: vulns.LoadKEV(dbDir), SysRoot: *sysroot,
 		EPSS: func(w map[string]bool) (vulns.EPSS, bool) { return vulns.LoadEPSS(dbDir, w) }})
@@ -165,7 +168,7 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 		if err != nil {
 			j.Reasons = append(j.Reasons, vulns.Reason{Code: vulns.ReasonFailed, Ecosystem: "OSV", Detail: err.Error()})
 		}
-		res.Sources, res.Reasons = notListed(j, rep, *root != "" || len(projects) > 0, id, *lang)
+		res.Sources, res.Reasons = notListed(j, rep, named, id, *lang)
 		for _, r := range j.Reasons {
 			res.Reasons = append(res.Reasons, explainReason(r, id, *lang))
 		}
@@ -199,17 +202,19 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 }
 
 // notListed withdraws the sources that say "not installed here" when nothing
-// proves it: no directory was read, or a file of the projects does not list
-// every package of the language. dirs: at least one directory was given or
-// found.
-func notListed(j vulns.Judgement, rep scan.Report, dirs bool, id, lang string) (sources []vulns.Source, reasons []affectedReason) {
+// proves it: no project of this language was read, or a file of the projects
+// does not list every package of the language. named: the user said which
+// directories to look at; the ones that the tool finds alone may not be all.
+func notListed(j vulns.Judgement, rep scan.Report, named bool, id, lang string) (sources []vulns.Source, reasons []affectedReason) {
 	concerned := map[string]vulns.Source{}
 	for _, s := range j.Sources {
 		if s.Distro != "" {
 			sources = append(sources, s)
 			continue
 		}
-		if !dirs && len(s.Installed) == 0 {
+		if !named && len(s.Installed) == 0 && !slices.ContainsFunc(rep.Items, func(it scan.Item) bool {
+			return it.Ecosystem == s.Ecosystem && (it.Kind == inventory.KindDependency || it.Kind == inventory.KindFramework)
+		}) {
 			reasons = append(reasons, explainReason(vulns.Reason{Code: vulns.ReasonNoProject, Ecosystem: s.Ecosystem}, id, lang))
 			continue
 		}
