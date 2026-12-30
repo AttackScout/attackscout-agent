@@ -85,81 +85,215 @@ func toSeverity(s string) Severity {
 	return Medium
 }
 
+// CVEResult is the outcome of the CVE lookup.
+type CVEResult struct {
+	Findings  []Finding
+	Items     []Item
+	Status    Status
+	Note      i18n.Msg
+	Unchecked []string // ecosystems
+	Mode      string
+	Gaps      []vulns.Gap
+}
+
 // CheckVulns looks up CVEs for every component with an OSV ecosystem.
-func CheckVulns(ctx context.Context, comps []inventory.Component, m vulns.Matcher) (fs []Finding, items []Item, st Status, note i18n.Msg, unchecked []string, mode string) {
-	items = make([]Item, len(comps))
+func CheckVulns(ctx context.Context, comps []inventory.Component, m vulns.Matcher) CVEResult {
+	out := CVEResult{Items: make([]Item, len(comps)), Mode: "none"}
 	for i, c := range comps {
-		items[i] = Item{Component: c, CVE: "not_checked"}
+		out.Items[i] = Item{Component: c, CVE: vulns.StateNotChecked}
 	}
 	if len(comps) == 0 {
-		return nil, items, NotApplicable, i18n.M("note.cve.no-components"), nil, "none"
+		out.Status, out.Note = NotApplicable, i18n.M("note.cve.no-components")
+		return out
 	}
-	mode = "none"
 	var r vulns.Result
 	if m != nil {
 		r = m.Match(ctx, comps)
-		mode = r.Mode
+		out.Mode = r.Mode
 	}
+	out.Gaps = r.Gaps
 	missing := map[string]bool{}
-	noEco := 0
+	noEco, known, incomplete := 0, 0, false
 	for i, c := range comps {
-		switch {
-		case c.Ecosystem == "":
-			noEco++
-		case r.Checked[c.Ecosystem]:
-			items[i].CVE = "checked"
-			items[i].Vulns = r.Vulns[i]
-		default:
+		st := r.StateOf(i, c.Ecosystem)
+		if c.Ecosystem == "" {
+			st = vulns.StateNotChecked
+			if c.Kind != inventory.KindSystemPackage {
+				noEco++
+			}
+		} else if st == vulns.StateNotChecked && !r.Checked[c.Ecosystem] {
 			missing[c.Ecosystem] = true
 		}
-	}
-	for i, c := range comps {
-		for _, v := range r.Vulns[i] {
-			v := v
-			cp := &items[i].Component
-			f := Finding{ID: "vulnerable-component", Severity: toSeverity(v.Severity), Path: c.Source,
-				Component: cp, Vuln: &v, Certainty: c.Certainty()}
-			score := "?"
-			if v.Vector != "" {
-				score = strconv.FormatFloat(v.Score, 'f', 1, 64)
-			}
-			f.Title = i18n.M("cve.title", c.Name, c.Version, v.CVE(), score, v.Summary)
-			if v.Fixed != "" {
-				f.Fix = i18n.M("cve.fix", c.Name, v.Fixed)
-			} else {
-				f.Fix = i18n.M("cve.nofix", c.Name)
-			}
-			fs = append(fs, f)
+		out.Items[i].CVE = st
+		if st != vulns.StateNotChecked {
+			out.Items[i].Vulns = r.Vulns[i]
+			known += len(r.Vulns[i])
 		}
 	}
+	for _, g := range r.Gaps {
+		incomplete = incomplete || g.State() != vulns.StateChecked
+	}
+	out.Findings = findings(out.Items, r.OldKernels)
+	for i := range r.OldKernels {
+		out.Items[i].OldKernel = true
+	}
 	for e := range missing {
-		unchecked = append(unchecked, e)
+		out.Unchecked = append(out.Unchecked, e)
 	}
-	sort.Strings(unchecked)
+	sort.Strings(out.Unchecked)
+	partial := i18n.M("note.cve.partial", strings.Join(out.Unchecked, ", "))
 	switch {
-	case len(fs) > 0 && len(unchecked) > 0:
-		st, note = Fail, i18n.M("note.cve.partial", strings.Join(unchecked, ", "))
-	case len(fs) > 0:
-		st = Fail
+	case known > 0 && len(out.Unchecked) > 0:
+		out.Status, out.Note = Fail, partial
+	case known > 0:
+		out.Status = Fail
 	case m == nil:
-		st, note = NotChecked, i18n.M("note.cve.run-db-update")
-	case len(unchecked) > 0:
-		st, note = NotChecked, i18n.M("note.cve.partial", strings.Join(unchecked, ", "))
+		out.Status, out.Note = NotChecked, i18n.M("note.cve.run-db-update")
+	case len(out.Unchecked) > 0:
+		out.Status, out.Note = NotChecked, partial
 	case noEco == len(comps):
-		st, note = NotChecked, i18n.M("note.cve.no-ecosystem", noEco)
+		out.Status, out.Note = NotChecked, i18n.M("note.cve.no-ecosystem", noEco)
+	case incomplete:
+		out.Status = NotChecked
 	default:
-		st = Pass
+		out.Status = Pass
 	}
-	if note.IsZero() && noEco > 0 {
-		note = i18n.M("note.cve.no-ecosystem", noEco)
+	if out.Note.IsZero() && noEco > 0 {
+		out.Note = i18n.M("note.cve.no-ecosystem", noEco)
 	}
-	if note.IsZero() && mode == "offline" {
-		note = i18n.M("note.cve.offline", oldest(r.DBDates))
+	if out.Note.IsZero() && out.Mode == "offline" && len(r.DBDates) > 0 {
+		out.Note = i18n.M("note.cve.offline", oldest(r.DBDates))
 	}
-	if note.IsZero() && mode == "online" {
-		note = i18n.M("note.cve.online")
+	if out.Note.IsZero() && out.Mode == "online" {
+		out.Note = i18n.M("note.cve.online")
 	}
-	return fs, items, st, note, unchecked, mode
+	return out
+}
+
+// findings makes one finding per CVE and component. For the packages of a
+// distribution it is one per CVE and source package (libssl3 and openssl are
+// updated together), and only when there is an update to install: the CVEs that
+// the distribution has not fixed are summed up by Unfixed.
+func findings(items []Item, oldKernels map[int]bool) []Finding {
+	var fs []Finding
+	seen := map[string]bool{}
+	for i := range items {
+		c := &items[i].Component
+		system := c.Kind == inventory.KindSystemPackage
+		if system && oldKernels[i] {
+			continue
+		}
+		for _, v := range items[i].Vulns {
+			if system {
+				k := c.Ecosystem + "\x00" + c.SourceName() + "\x00" + v.CVE()
+				if v.Fixed == "" || seen[k] {
+					continue
+				}
+				seen[k] = true
+			}
+			fs = append(fs, cveFinding(c, v))
+		}
+	}
+	return fs
+}
+
+func cveFinding(c *inventory.Component, v vulns.Vuln) Finding {
+	f := Finding{ID: "vulnerable-component", Severity: toSeverity(v.Severity), Path: c.Source,
+		Component: c, Vuln: &v, Certainty: c.Certainty()}
+	score := "?"
+	if v.Vector != "" {
+		score = strconv.FormatFloat(v.Score, 'f', 1, 64)
+	}
+	f.Title = i18n.M("cve.title", c.Name, c.Version, v.CVE(), score, v.Summary)
+	switch {
+	case v.Fixed != "":
+		f.Fix = i18n.M("cve.fix", c.Name, v.Fixed)
+	case v.FixedPro != "":
+		f.Fix = i18n.M("cve.fix.pro", c.Name, v.FixedPro)
+	default:
+		f.Fix = i18n.M("cve.nofix", c.Name)
+	}
+	return f
+}
+
+// Unfixed sums up the CVEs of the system packages that no update fixes.
+type Unfixed struct {
+	CVEs     int `json:"cves"`
+	Packages int `json:"packages"` // source packages
+	// Pro and ProPackages: the ones fixed for Ubuntu Pro subscribers only.
+	Pro         int `json:"ubuntu_pro_cves,omitempty"`
+	ProPackages int `json:"ubuntu_pro_packages,omitempty"`
+	// Severity counts the CVEs without any fix by severity.
+	Severity map[string]int `json:"by_severity"`
+	// OldKernels are the packages of the kernels replaced by a newer one.
+	OldKernels int `json:"old_kernel_packages,omitempty"`
+}
+
+// CountUnfixed sums up the items.
+func CountUnfixed(items []Item) *Unfixed {
+	u := &Unfixed{Severity: map[string]int{}}
+	seen, pkgs := map[string]bool{}, map[string]bool{}
+	system := false
+	for _, it := range items {
+		if it.Kind != inventory.KindSystemPackage {
+			continue
+		}
+		system = system || it.Ecosystem != ""
+		if it.OldKernel {
+			u.OldKernels++
+			continue
+		}
+		for _, v := range it.Vulns {
+			kind := "none"
+			if v.FixedPro != "" {
+				kind = "pro"
+			}
+			k := it.SourceName() + "\x00" + v.CVE()
+			if v.Fixed != "" || seen[k] {
+				continue
+			}
+			seen[k] = true
+			if kind == "pro" {
+				u.Pro++
+			} else {
+				u.CVEs++
+				u.Severity[v.Severity]++
+			}
+			if p := kind + "\x00" + it.SourceName(); !pkgs[p] {
+				pkgs[p] = true
+				if kind == "pro" {
+					u.ProPackages++
+				} else {
+					u.Packages++
+				}
+			}
+		}
+	}
+	if !system {
+		return nil
+	}
+	return u
+}
+
+// ExploitedUnfixed adds a finding for each CVE exploited in the wild that
+// has no update to install: too serious for a line in a summary.
+func ExploitedUnfixed(items []Item, kev vulns.KEV) []Finding {
+	var fs []Finding
+	seen := map[string]bool{}
+	for i := range items {
+		it := &items[i]
+		if it.Kind != inventory.KindSystemPackage || it.OldKernel {
+			continue
+		}
+		for _, v := range it.Vulns {
+			k := it.SourceName() + "\x00" + v.CVE()
+			if _, ok := kev.Lookup(v); ok && v.Fixed == "" && !seen[k] {
+				seen[k] = true
+				fs = append(fs, cveFinding(&it.Component, v))
+			}
+		}
+	}
+	return fs
 }
 
 func oldest(m map[string]time.Time) string {

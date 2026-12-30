@@ -85,8 +85,10 @@ type Finding struct {
 // Item is a component and the state of its CVE check.
 type Item struct {
 	inventory.Component
-	CVE   string       `json:"cve_status"` // checked, not_checked
+	CVE   string       `json:"cve_status"` // checked, partial, not_checked
 	Vulns []vulns.Vuln `json:"vulnerabilities,omitempty"`
+	// OldKernel: package of a kernel replaced by a newer installed one.
+	OldKernel bool `json:"old_kernel,omitempty"`
 }
 
 // Report is the full result.
@@ -102,10 +104,15 @@ type Report struct {
 	Generated  time.Time `json:"generated"`
 	Unchecked  []string  `json:"cve_unchecked_ecosystems,omitempty"`
 	ReadErrors []string  `json:"read_errors,omitempty"`
-	KEVLoaded  bool      `json:"kev_loaded"`
-	Exploited  int       `json:"known_exploited"`
-	EPSSLoaded bool      `json:"epss_loaded"`
-	EPSSDate   string    `json:"epss_date,omitempty"`
+	// Gaps lists what the CVE lookup could not check, and why.
+	Gaps []vulns.Gap `json:"cve_gaps,omitempty"`
+	// Unfixed sums up the CVEs of the system packages without an update; nil
+	// without system packages.
+	Unfixed    *Unfixed `json:"cve_without_update,omitempty"`
+	KEVLoaded  bool     `json:"kev_loaded"`
+	Exploited  int      `json:"known_exploited"`
+	EPSSLoaded bool     `json:"epss_loaded"`
+	EPSSDate   string   `json:"epss_date,omitempty"`
 	// BaselineHidden: findings hidden because they are in the --baseline report.
 	BaselineHidden int `json:"baseline_hidden,omitempty"`
 	// EPSSFiltered: CVE findings hidden by --min-epss.
@@ -185,17 +192,24 @@ func Run(ctx context.Context, o Options) Report {
 
 	// 2. CVE
 	prog("cve", 0, 0, "")
-	vfs, items, st, note, unchecked, mode := CheckVulns(ctx, inv.Components, o.Matcher)
-	rep.Items, rep.Unchecked, rep.CVEMode = items, unchecked, mode
+	cve := CheckVulns(ctx, inv.Components, o.Matcher)
+	if inv.Unread != "" {
+		cve.Gaps = append(cve.Gaps, vulns.Gap{Code: vulns.GapInventory, Distro: inv.Unread})
+		if cve.Status != Fail {
+			cve.Status = NotChecked
+		}
+	}
+	vfs, items := append(cve.Findings, ExploitedUnfixed(cve.Items, o.KEV)...), cve.Items
+	rep.Items, rep.Unchecked, rep.CVEMode, rep.Gaps, rep.Unfixed = items, cve.Unchecked, cve.Mode, cve.Gaps, CountUnfixed(items)
 	rep.KEVLoaded = o.KEV != nil
 	rep.Exploited = ApplyKEV(vfs, items, o.KEV)
-	if o.EPSS != nil && len(vfs) > 0 {
+	if o.EPSS != nil && len(wantedCVEs(items)) > 0 {
 		if e, ok := o.EPSS(wantedCVEs(items)); ok {
 			rep.EPSSLoaded, rep.EPSSDate = true, e.Date
 			ApplyEPSS(vfs, items, e)
 		}
 	}
-	add("vulnerabilities", vfs, st, note)
+	add("vulnerabilities", vfs, cve.Status, cve.Note)
 
 	// 3. Sensitive files, permissions, wp-config
 	if o.Root == "" {

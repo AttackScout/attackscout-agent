@@ -5,7 +5,6 @@ go 1.26.3
 require (
 	github.com/google/osv-scalibr v0.5.3
 	github.com/ossf/osv-schema/bindings/go v0.0.0-20260424063704-83285ce2a866
-	google.golang.org/grpc v1.81.0
 	google.golang.org/protobuf v1.36.11
 	osv.dev/bindings/go v0.0.0-20260512064147-daa692bbd4ed
 )
@@ -61,6 +60,7 @@ require (
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20260511170946-3700d4141b60 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260511170946-3700d4141b60 // indirect
+	google.golang.org/grpc v1.81.0 // indirect
 	gopkg.in/ini.v1 v1.67.2 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect

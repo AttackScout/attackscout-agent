@@ -22,7 +22,7 @@ inputs:
     description: Download the OSV, CISA KEV and endoflife.date data before the scan ("true" or "false"). The scan itself stays offline.
     default: "true"
   ecosystems:
-    description: OSV ecosystems to download (comma-separated). Empty means the tool defaults.
+    description: OSV ecosystems to download (comma-separated). Empty means npm, Packagist, PyPI, NuGet, Go, RubyGems and Maven.
     default: ""
   upload-sarif:
     description: Upload the SARIF report to the Security tab ("true" or "false"). Needs the security-events write permission.
@@ -100,11 +100,8 @@ runs:
         AS_ECOSYSTEMS: ${{ inputs.ecosystems }}
       run: |
         set -uo pipefail
-        if [ -n "${AS_ECOSYSTEMS}" ]; then
-          attackscout-agent db update --ecosystems "${AS_ECOSYSTEMS}" || echo "::warning::some databases could not be downloaded"
-        else
-          attackscout-agent db update || echo "::warning::some databases could not be downloaded"
-        fi
+        # not the database of the runner's own distribution: its packages are not scanned
+        attackscout-agent db update --ecosystems "${AS_ECOSYSTEMS:-npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven}" || echo "::warning::some databases could not be downloaded"
 
     - name: Scan
       id: scan
@@ -116,18 +113,19 @@ runs:
         AS_SARIF: ${{ inputs.sarif-file }}
       run: |
         set -uo pipefail
+        # --sysroot "": the packages of the runner are not the ones of the project
         # shellcheck disable=SC2086
-        attackscout-agent scan --root "${AS_PATH}" --project "${AS_PATH}" --format sarif --output "${AS_SARIF}" --fail-on "${AS_FAIL_ON}" ${AS_ARGS}
+        attackscout-agent scan --sysroot "" --root "${AS_PATH}" --project "${AS_PATH}" --format sarif --output "${AS_SARIF}" --fail-on "${AS_FAIL_ON}" ${AS_ARGS}
         code=$?
         echo "sarif-file=${AS_SARIF}" >> "${GITHUB_OUTPUT}"
         echo "exit-code=${code}" >> "${GITHUB_OUTPUT}"
         # the text report goes to the job log
         # shellcheck disable=SC2086
-        attackscout-agent scan --root "${AS_PATH}" --project "${AS_PATH}" --no-audit-link ${AS_ARGS} || true
+        attackscout-agent scan --sysroot "" --root "${AS_PATH}" --project "${AS_PATH}" --no-audit-link ${AS_ARGS} || true
         # the Markdown report feeds the job summary and the pull request comment
         md="${RUNNER_TEMP}/attackscout-agent.md"
         # shellcheck disable=SC2086
-        attackscout-agent scan --root "${AS_PATH}" --project "${AS_PATH}" --format markdown --output "${md}" --quiet ${AS_ARGS}
+        attackscout-agent scan --sysroot "" --root "${AS_PATH}" --project "${AS_PATH}" --format markdown --output "${md}" --quiet ${AS_ARGS}
         if [ $? -le 1 ] && [ -s "${md}" ]; then
           echo "markdown-file=${md}" >> "${GITHUB_OUTPUT}"
         fi

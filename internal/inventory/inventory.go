@@ -65,8 +65,12 @@ type Component struct {
 	Name      string `json:"name"`
 	Version   string `json:"version"`
 	Ecosystem string `json:"ecosystem,omitempty"` // OSV ecosystem, empty when OSV has none
-	Package   string `json:"package,omitempty"`   // OSV package name
-	Source    string `json:"source"`
+	// Package is the name in the vulnerability data: for a package of Debian,
+	// Ubuntu or Alpine, the source package (openssl for libssl3t64).
+	Package string `json:"package,omitempty"`
+	// Release of the distribution, for a system package ("24.04", "12", "9").
+	Release string `json:"release,omitempty"`
+	Source  string `json:"source"`
 	// InstallPath is where the component was found on disk (directory of the
 	// file read, CMS root, or binary resolved in PATH); empty if unknown.
 	InstallPath string `json:"install_path,omitempty"`
@@ -78,6 +82,26 @@ type Component struct {
 	// Raw is the osv-scalibr package for lockfile entries: its metadata marks
 	// local packages, which are never sent to osv.dev.
 	Raw *extractor.Package `json:"-"`
+	// The rest is for system packages only. Distro names the system in the
+	// messages. TrackedVersion is the version compared with the fixed versions of
+	// the distribution. SourcePackage and SourceVersion are the package it was
+	// built from: its binary packages are updated together. Foreign: not built by the distribution. Unsure: nothing
+	// proves that it was. Pro: the Ubuntu Pro repositories are enabled.
+	Distro         string `json:"-"`
+	TrackedVersion string `json:"-"`
+	SourcePackage  string `json:"-"`
+	SourceVersion  string `json:"-"`
+	Foreign        bool   `json:"-"`
+	Unsure         bool   `json:"-"`
+	Pro            bool   `json:"-"`
+}
+
+// SourceName is the source package of a system package.
+func (c Component) SourceName() string {
+	if c.SourcePackage != "" {
+		return c.SourcePackage
+	}
+	return c.Package
 }
 
 // Certainty is "high" for an exact version, "medium" for a deduced one.
@@ -131,6 +155,10 @@ type Options struct {
 type Result struct {
 	Components []Component
 	Errors     []string
+	// Unread names the system whose packages could not be listed: package
+	// database unreadable, or of a kind that this tool does not know. Empty when
+	// they were, or when there is no system to look at.
+	Unread string
 }
 
 // Collect builds the inventory.
@@ -152,6 +180,9 @@ func Collect(o Options) Result {
 		r.Errors = append(r.Errors, err.Error())
 	}
 	r.Components = append(r.Components, sys...)
+	if len(sys) == 0 || err != nil {
+		r.Unread = ReadOSRelease(o.SysRoot).Name
+	}
 	dirs := dedupe(append([]string{o.Root}, o.Projects...))
 	for i, d := range dirs {
 		prog("project", i+1, len(dirs), d)

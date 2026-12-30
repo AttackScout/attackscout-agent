@@ -51,7 +51,7 @@ func LoadReport(path string) ([]SavedFinding, error) {
 				ID      string   `json:"id"`
 				Aliases []string `json:"aliases"`
 				Fixed   string   `json:"fixed"`
-				KEV     bool     `json:"kev"`
+				KEV     bool     `json:"known_exploited"`
 			} `json:"vulnerability"`
 		} `json:"findings"`
 	}

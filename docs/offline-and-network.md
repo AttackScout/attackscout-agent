@@ -42,7 +42,7 @@ Never sent: host name, paths, file names, domain, IP address, file contents, use
 2. Copy the `osv` directory to the server.
 3. On the server: `attackscout-agent scan --db ./osv --root /var/www/site`
 
-Pick ecosystems with `--ecosystems npm,Packagist`. Without a database and without `--online`, the report says "CVEs not checked".
+Pick ecosystems with `--ecosystems npm,Packagist`. The directory holds the OSV archives and the index that `db update` makes from them. Without a database and without `--online`, the report says "CVEs not checked"; a database more than 7 days old is announced as outdated.
 
 Every request of these commands, and the anonymous summary below, carries the header `User-Agent: attackscout-agent/<version> (+https://github.com/AttackScout/attackscout-agent)`: the name of the tool, its version and where its source is. Nothing else identifies you or your server. `init` and `badge` use no network.
 

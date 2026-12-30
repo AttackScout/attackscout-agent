@@ -25,8 +25,20 @@ type sarifLog struct {
 }
 
 type sarifRun struct {
-	Tool    sarifTool     `json:"tool"`
-	Results []sarifResult `json:"results"`
+	Tool        sarifTool         `json:"tool"`
+	Invocations []sarifInvocation `json:"invocations,omitempty"`
+	Results     []sarifResult     `json:"results"`
+}
+
+// sarifInvocation carries what the CVE lookup could not check.
+type sarifInvocation struct {
+	Successful    bool                `json:"executionSuccessful"`
+	Notifications []sarifNotification `json:"toolExecutionNotifications"`
+}
+
+type sarifNotification struct {
+	Level   string    `json:"level"`
+	Message sarifText `json:"message"`
 }
 
 type sarifTool struct {
@@ -184,8 +196,16 @@ func SARIF(w io.Writer, r scan.Report, version, lang string) error {
 	for _, id := range ids {
 		driver.Rules = append(driver.Rules, rules[id])
 	}
+	run := sarifRun{Tool: sarifTool{driver}, Results: results}
+	if len(r.Gaps) > 0 {
+		inv := sarifInvocation{Successful: true}
+		for _, g := range r.Gaps {
+			inv.Notifications = append(inv.Notifications, sarifNotification{Level: "warning", Message: sarifText{GapMessage(g).Render(lang)}})
+		}
+		run.Invocations = []sarifInvocation{inv}
+	}
 	log := sarifLog{Schema: "https://json.schemastore.org/sarif-2.1.0.json", Version: "2.1.0",
-		Runs: []sarifRun{{Tool: sarifTool{driver}, Results: results}}}
+		Runs: []sarifRun{run}}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(log)

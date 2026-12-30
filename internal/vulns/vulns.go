@@ -3,8 +3,7 @@
 //
 // This is the only package of attackscout-agent that can open a network
 // connection, and only on two explicit paths: Update ("db update") and
-// Online ("--online"). The default path, Offline, reads local archives and
-// gives the library an HTTP client that refuses every request.
+// Online ("--online"). The default path, Offline, only reads local files.
 package vulns
 
 import (
@@ -12,28 +11,27 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
-	"sync/atomic"
 	"time"
 
-	cpb "github.com/google/osv-scalibr/binary/proto/config_go_proto"
 	"github.com/google/osv-scalibr/enricher"
-	"github.com/google/osv-scalibr/enricher/vulnmatch/osvdev"
 	"github.com/google/osv-scalibr/enricher/vulnmatch/osvlocal"
 	"github.com/google/osv-scalibr/extractor"
+	jsmeta "github.com/google/osv-scalibr/extractor/filesystem/language/javascript/metadata"
 	scalibrinv "github.com/google/osv-scalibr/inventory"
-	"github.com/google/osv-scalibr/plugin/config"
 	"github.com/google/osv-scalibr/semantic"
 	osvpb "github.com/ossf/osv-schema/bindings/go/osvschema"
-	"google.golang.org/grpc"
 	osvdevclient "osv.dev/bindings/go/osvdev"
 
 	"github.com/attackscout/attackscout-agent/internal/inventory"
@@ -59,7 +57,12 @@ type Vuln struct {
 	Vector   string   `json:"cvss_vector,omitempty"`
 	Severity string   `json:"severity"` // low, medium, high, critical
 	Fixed    string   `json:"fixed,omitempty"`
-	URL      string   `json:"url"`
+	// FixedPro is the fixed version when it needs an Ubuntu Pro subscription.
+	FixedPro string `json:"fixed_ubuntu_pro,omitempty"`
+	// VendorSeverity is the opinion of the distribution on its own package
+	// ("negligible", "unimportant", "important"...), when it gives one.
+	VendorSeverity string `json:"vendor_severity,omitempty"`
+	URL            string `json:"url"`
 	// KEV: listed by CISA as exploited in the wild.
 	KEV          bool   `json:"known_exploited"`
 	KEVDateAdded string `json:"kev_date_added,omitempty"`
@@ -93,52 +96,50 @@ type Result struct {
 	Reasons map[string]string // ecosystem → why it was not checked
 	DBDates map[string]time.Time
 	Mode    string // "offline" or "online"
+	// State holds the components that were not fully checked (see StateOf) and
+	// Gaps says why.
+	State map[int]string
+	Gaps  []Gap
+	// OldKernels are the packages of a kernel replaced by a newer installed one.
+	OldKernels map[int]bool
 }
 
 func newResult(mode string) Result {
-	return Result{Vulns: map[int][]Vuln{}, Checked: map[string]bool{}, Reasons: map[string]string{}, DBDates: map[string]time.Time{}, Mode: mode}
+	return Result{Vulns: map[int][]Vuln{}, Checked: map[string]bool{}, Reasons: map[string]string{}, DBDates: map[string]time.Time{}, Mode: mode,
+		State: map[int]string{}, OldKernels: map[int]bool{}}
+}
+
+// failed records that an ecosystem could not be looked up at all.
+func (r *Result) failed(code, eco string, comps []inventory.Component, idx []int, err error) {
+	r.Reasons[eco] = err.Error()
+	g := Gap{Code: code, Ecosystem: eco, Distro: comps[idx[0]].Distro}
+	if code != GapNoDatabase {
+		g.Detail = err.Error()
+	}
+	for _, i := range idx {
+		delete(r.Vulns, i)
+	}
+	r.gap(g, idx...)
+}
+
+// unsupported records the system packages of a distribution without data.
+func (r *Result) unsupported(comps []inventory.Component) {
+	for i, c := range comps {
+		if c.Kind == inventory.KindSystemPackage && c.Ecosystem == "" {
+			r.gap(Gap{Code: GapDistro, Distro: c.Distro}, i)
+		}
+	}
+}
+
+func (r *Result) old(kernels map[int]bool) {
+	for i := range kernels {
+		r.OldKernels[i] = true
+	}
 }
 
 // Matcher finds vulnerabilities for components.
 type Matcher interface {
 	Match(ctx context.Context, comps []inventory.Component) Result
-}
-
-// ErrNetworkDisabled is returned by the HTTP client of the offline path.
-var ErrNetworkDisabled = errors.New("network access is disabled in offline mode")
-
-// refusals counts the requests refused on the offline path (tests).
-var refusals atomic.Int64
-
-// Refusals returns how many HTTP requests the offline path refused.
-func Refusals() int64 { return refusals.Load() }
-
-type refuse struct{}
-
-func (refuse) RoundTrip(*http.Request) (*http.Response, error) {
-	refusals.Add(1)
-	return nil, ErrNetworkDisabled
-}
-
-type factories struct{ c *http.Client }
-
-func (f factories) HTTPClient() *http.Client { return f.c }
-func (f factories) GoogleHTTPClient(context.Context, ...string) (*http.Client, error) {
-	return nil, ErrNetworkDisabled
-}
-
-// GRPCClientConn is never used by the enrichers of this tool.
-func (f factories) GRPCClientConn(string, ...grpc.DialOption) (grpc.ClientConnInterface, error) {
-	return nil, ErrNetworkDisabled
-}
-
-func localConfig(dir, remote string, download bool, c *http.Client) *config.PluginConfig {
-	return &config.PluginConfig{
-		ClientFactories: factories{c},
-		ProtoConfig: &cpb.PluginConfig{UserAgent: UserAgent, PluginSpecific: []*cpb.PluginSpecificConfig{{
-			Config: &cpb.PluginSpecificConfig_Osvlocal{Osvlocal: &cpb.OSVLocalConfig{Download: download, LocalPath: dir, RemoteHost: remote}},
-		}}},
-	}
 }
 
 // ArchivePath is where the library keeps the archive of an ecosystem.
@@ -160,62 +161,199 @@ func DefaultDir() string {
 
 // Offline matches against archives downloaded earlier by Update. It never
 // downloads anything.
-type Offline struct{ Dir string }
+type Offline struct {
+	Dir string
+	Now time.Time // to tell the age of the database; zero means now
+}
+
+var errNoDatabase = errors.New("no local database")
 
 // Match implements Matcher.
 func (o Offline) Match(ctx context.Context, comps []inventory.Component) Result {
 	r := newResult("offline")
-	for eco, idx := range byEcosystem(comps) {
-		st, err := os.Stat(ArchivePath(o.Dir, eco))
-		if err != nil {
-			r.Reasons[eco] = "no local database"
-			continue
-		}
-		r.DBDates[eco] = st.ModTime()
-		e, err := osvlocal.New(localConfig(o.Dir, DefaultArchiveHost, false, &http.Client{Transport: refuse{}}))
-		if err != nil {
-			r.Reasons[eco] = err.Error()
-			continue
-		}
-		run(ctx, e, comps, idx, &r, eco)
-	}
-	return r
-}
-
-// Online sends package names, versions and ecosystems to the osv.dev API.
-// Nothing else leaves the machine: no path, host or domain name.
-type Online struct {
-	BaseURL string
-	Client  *http.Client
-}
-
-// Match implements Matcher.
-func (o Online) Match(ctx context.Context, comps []inventory.Component) Result {
-	r := newResult("online")
+	r.unsupported(comps)
 	groups := byEcosystem(comps)
-	if len(groups) == 0 {
-		return r
+	ecos := make([]string, 0, len(groups))
+	for eco := range groups {
+		ecos = append(ecos, eco)
 	}
-	c := &osvdevclient.OSVClient{HTTPClient: o.Client, Config: osvdevclient.DefaultConfig(), BaseHostURL: o.BaseURL}
-	c.Config.UserAgent = UserAgent
-	e := osvdev.NewWithClient(c, 2*time.Minute)
-	var all []int
-	for _, idx := range groups {
-		all = append(all, idx...)
-	}
-	sort.Ints(all)
-	run(ctx, e, comps, all, &r, "")
-	if len(r.Reasons) == 0 {
-		for eco := range groups {
-			r.Checked[eco] = true
+	sort.Strings(ecos)
+	for _, eco := range ecos {
+		if _, err := os.Stat(ArchivePath(o.Dir, eco)); err != nil {
+			r.failed(GapNoDatabase, eco, comps, groups[eco], errNoDatabase)
+			continue
 		}
-	} else {
-		for eco := range groups {
-			r.Reasons[eco] = r.Reasons[""]
+		if err := o.match(ctx, eco, comps, groups[eco], &r); err != nil {
+			r.failed(GapDatabase, eco, comps, groups[eco], err)
+			continue
 		}
-		delete(r.Reasons, "")
+		r.Checked[eco] = true
 	}
 	return r
+}
+
+func (o Offline) match(ctx context.Context, eco string, comps []inventory.Component, idx []int, r *Result) error {
+	st, err := os.Stat(ArchivePath(o.Dir, eco))
+	if err != nil {
+		return err
+	}
+	x, clean, err := openIndex(o.Dir, eco)
+	if err != nil {
+		return err
+	}
+	defer clean()
+	date, now := st.ModTime(), o.Now
+	if !x.meta.Updated.IsZero() {
+		date = x.meta.Updated
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	r.DBDates[eco] = date
+	if !distros[eco] {
+		if err := matchLibrary(ctx, x, comps, idx, r); err != nil {
+			return err
+		}
+		x.freshness(eco, eco, date, now, r, idx)
+		return nil
+	}
+	r.old(olderKernels(eco, comps, idx))
+	for _, p := range parts(eco, comps, idx, r) {
+		distro := comps[p.idx[0]].Distro
+		if x.meta.Releases[p.release].Rows == 0 {
+			r.gap(Gap{Code: GapRelease, Ecosystem: eco, Distro: distro}, p.idx...)
+			continue
+		}
+		names := p.names()
+		d := distroData{meta: x.distroMeta, judged: x.judged}
+		if d.main, err = x.rows(p.release, names); err != nil {
+			return err
+		}
+		if d.pro, err = x.rows(proPrefix+p.release, names); err != nil {
+			return err
+		}
+		p.origins(d.main, r)
+		if err := p.match(d, r); err != nil {
+			return err
+		}
+		x.freshness(eco, distro, date, now, r, p.idx)
+		if last, days := x.ended(p.release); days > endedDays {
+			r.gap(Gap{Code: GapEnded, Ecosystem: eco, Distro: distro, Date: last, Days: days}, p.idx...)
+		}
+		p.limits(r)
+	}
+	return nil
+}
+
+// distroMeta reads the wanted records of a distribution.
+func (x index) distroMeta(ids map[string]bool) (map[string]distroMeta, error) {
+	out := map[string]distroMeta{}
+	err := x.records(ids, func(id string, data []byte) error {
+		var m distroMeta
+		if err := json.Unmarshal(data, &m); err != nil {
+			return err
+		}
+		out[id] = m
+		return nil
+	})
+	return out, err
+}
+
+// judged returns the packages named by the wanted records.
+func (x index) judged(ids map[string]bool) (map[string][]string, error) {
+	out := map[string][]string{}
+	err := x.records(ids, func(id string, data []byte) error {
+		var j judgedPackages
+		if err := json.Unmarshal(data, &j); err != nil {
+			return err
+		}
+		out[id] = j.Packages
+		return nil
+	})
+	return out, err
+}
+
+// matchLibrary matches the packages of a language with the osv-scalibr
+// library, on the records that mention them.
+func matchLibrary(ctx context.Context, x index, comps []inventory.Component, idx []int, r *Result) error {
+	keys := map[string]bool{}
+	for _, i := range idx {
+		for _, k := range libraryKeys(comps[i]) {
+			keys[k] = true
+		}
+	}
+	rows, err := x.rows(allReleases, keys)
+	if err != nil {
+		return err
+	}
+	ids := map[string]bool{}
+	for _, rs := range rows {
+		for _, w := range rs {
+			ids[w.id] = true
+		}
+	}
+	records := map[string]*osvpb.Vulnerability{}
+	if err := x.records(ids, func(id string, data []byte) error {
+		v, err := parseProto(data)
+		records[id] = v
+		return err
+	}); err != nil {
+		return err
+	}
+	for _, i := range idx {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		c := comps[i]
+		p := c.Pkg()
+		if isLocal(p) {
+			continue
+		}
+		var candidates []*osvpb.Vulnerability
+		for _, k := range libraryKeys(c) {
+			for _, w := range rows[k] {
+				if v := records[w.id]; v != nil {
+					candidates = append(candidates, v)
+				}
+			}
+		}
+		for _, v := range osvlocal.VulnerabilitiesAffectingPackage(candidates, p) {
+			r.Vulns[i] = append(r.Vulns[i], Convert(v, c))
+		}
+		sortByID(r.Vulns[i])
+	}
+	return nil
+}
+
+// libraryKeys lists the names under which the library may look a package up.
+func libraryKeys(c inventory.Component) []string {
+	p := c.Pkg()
+	names := []string{c.Package, p.Name}
+	if u := p.PURL(); u != nil && u.Namespace != "" {
+		names = append(names, u.Namespace+"/"+u.Name, u.Namespace+":"+u.Name)
+	}
+	if c.Ecosystem == inventory.EcoGo && p.Name == "go" {
+		names = append(names, "stdlib")
+	}
+	var out []string
+	for _, n := range names {
+		if k := libraryKey(n); k != "" && !slices.Contains(out, k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// isLocal tells whether an npm package is a part of the project itself.
+func isLocal(p *extractor.Package) bool {
+	m, ok := p.Metadata.(interface {
+		PackageSource() jsmeta.NPMPackageSource
+	})
+	return ok && m.PackageSource() == jsmeta.Local
+}
+
+func sortByID(vs []Vuln) {
+	sort.Slice(vs, func(a, b int) bool { return vs[a].ID < vs[b].ID })
 }
 
 func byEcosystem(comps []inventory.Component) map[string][]int {
@@ -228,7 +366,9 @@ func byEcosystem(comps []inventory.Component) map[string][]int {
 	return out
 }
 
-func run(ctx context.Context, e enricher.Enricher, comps []inventory.Component, idx []int, r *Result, eco string) {
+// runLibrary asks osv.dev through the library for the packages of the
+// languages (Online).
+func runLibrary(ctx context.Context, e enricher.Enricher, comps []inventory.Component, idx []int, r *Result) error {
 	inv := &scalibrinv.Inventory{}
 	where := map[*extractor.Package][]int{}
 	for _, i := range idx {
@@ -239,35 +379,43 @@ func run(ctx context.Context, e enricher.Enricher, comps []inventory.Component, 
 		where[p] = append(where[p], i)
 	}
 	if err := e.Enrich(ctx, nil, inv); err != nil {
-		r.Reasons[eco] = err.Error()
-		return
-	}
-	if eco != "" {
-		r.Checked[eco] = true
+		return err
 	}
 	for _, pv := range inv.PackageVulns {
 		for _, i := range where[pv.Package] {
 			r.Vulns[i] = append(r.Vulns[i], Convert(pv.Vulnerability, comps[i]))
 		}
 	}
-	for i := range r.Vulns {
-		sort.Slice(r.Vulns[i], func(a, b int) bool { return r.Vulns[i][a].ID < r.Vulns[i][b].ID })
+	for _, i := range idx {
+		sortByID(r.Vulns[i])
 	}
+	return nil
 }
 
-// Update downloads the OSV archive of each ecosystem into dir. It is
-// called by "db update" only. The archive is checked before it replaces the
-// previous one.
+// Update downloads the OSV archive of each ecosystem into dir and indexes it.
+// It is called by "db update" only. The archive is checked before it replaces
+// the previous one.
 func Update(ctx context.Context, dir, remote string, c *http.Client, ecosystems []string) map[string]error {
 	out := map[string]error{}
 	for _, eco := range ecosystems {
-		path := ArchivePath(dir, eco)
-		tmp := path + ".new"
-		u := strings.TrimSuffix(remote, "/") + "/" + url.PathEscape(eco) + "/all.zip"
-		if upToDate(ctx, c, u, path) {
-			out[eco] = nil
-			continue
+		out[eco] = update(ctx, dir, remote, c, eco)
+	}
+	return out
+}
+
+func update(ctx context.Context, dir, remote string, c *http.Client, eco string) error {
+	path := ArchivePath(dir, eco)
+	u := strings.TrimSuffix(remote, "/") + "/" + url.PathEscape(eco) + "/all.zip"
+	now := time.Now().UTC()
+	if upToDate(ctx, c, u, path) {
+		// nothing new: the data is as recent as today's
+		_ = os.Chtimes(path, now, now)
+		if x, ok := loadIndex(dir, eco); ok {
+			x.meta.Updated = now
+			return writeMeta(indexDir(dir, eco), x.meta)
 		}
+	} else {
+		tmp := path + ".new"
 		err := download(ctx, c, u, tmp)
 		if err == nil {
 			var z *zip.ReadCloser
@@ -278,16 +426,26 @@ func Update(ctx context.Context, dir, remote string, c *http.Client, ecosystems 
 		}
 		if err != nil {
 			_ = os.Remove(tmp)
+			return err
 		}
-		out[eco] = err
 	}
-	return out
+	x, err := makeIndex(dir, eco, now)
+	if err == nil && x.meta.Unreadable > 0 {
+		err = fmt.Errorf("%d records of %d cannot be read (%s): some CVEs may be missing", x.meta.Unreadable, x.meta.Records, x.meta.UnreadableID[0])
+	}
+	return err
 }
 
 // upToDate compares the CRC32C of the local archive with the X-Goog-Hash
 // header of the remote one, to skip a download that would change nothing.
 func upToDate(ctx context.Context, c *http.Client, u, path string) bool {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	h := crc32.New(crc32.MakeTable(crc32.Castagnoli))
+	_, err = io.Copy(h, f)
+	_ = f.Close()
 	if err != nil {
 		return false
 	}
@@ -302,10 +460,10 @@ func upToDate(ctx context.Context, c *http.Client, u, path string) bool {
 	}
 	_ = resp.Body.Close()
 	sum := make([]byte, 4)
-	binary.BigEndian.PutUint32(sum, crc32.Checksum(data, crc32.MakeTable(crc32.Castagnoli)))
+	binary.BigEndian.PutUint32(sum, h.Sum32())
 	want := "crc32c=" + base64.StdEncoding.EncodeToString(sum)
-	for _, h := range resp.Header.Values("X-Goog-Hash") {
-		for _, part := range strings.Split(h, ",") {
+	for _, v := range resp.Header.Values("X-Goog-Hash") {
+		for _, part := range strings.Split(v, ",") {
 			if strings.TrimSpace(part) == want {
 				return true
 			}

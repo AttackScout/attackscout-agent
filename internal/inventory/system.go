@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 
 	cpb "github.com/google/osv-scalibr/binary/proto/config_go_proto"
 	"github.com/google/osv-scalibr/extractor/filesystem"
@@ -36,13 +35,16 @@ var systemDBs = []struct {
 }
 
 // SystemPackages reads the dpkg, apk and rpm databases under sysroot ("/"
-// on a server). The OSV ecosystem (Debian, Ubuntu, Alpine, Red Hat, Rocky
-// Linux, AlmaLinux...) comes from etc/os-release.
+// on a server). The OSV ecosystem and the release come from etc/os-release; a
+// distribution that is not covered leaves the ecosystem empty.
 func SystemPackages(sysroot string) ([]Component, error) {
 	if sysroot == "" {
 		return nil, nil
 	}
 	sfs := scalibrfs.DirFS(sysroot)
+	rel := ReadOSRelease(sysroot)
+	eco, release := rel.Ecosystem()
+	pro := ubuntuPro(sysroot)
 	var out []Component
 	for _, db := range systemDBs {
 		full := filepath.Join(sysroot, filepath.FromSlash(db.path))
@@ -64,35 +66,31 @@ func SystemPackages(sysroot string) ([]Component, error) {
 			return out, err
 		}
 		for _, p := range inv.Packages {
-			eco := string(p.Ecosystem().Ecosystem)
-			if p.Version == "" {
+			// gpg-pubkey entries are the keys of the rpm repositories
+			if p.Version == "" || p.Name == "gpg-pubkey" {
 				continue
 			}
+			name, version := trackedAs(eco, p.Name, p.Version, p.Metadata)
+			source, sourceVersion := builtFrom(name, version, p.Metadata)
 			out = append(out, Component{Kind: KindSystemPackage, Name: p.Name, Version: p.Version, Ecosystem: eco,
-				Package: p.Name, Source: full, Exact: true, Raw: p})
+				Package: name, Source: full, Exact: true, Raw: p, Release: release, Distro: rel.Name,
+				TrackedVersion: version, SourcePackage: source, SourceVersion: sourceVersion, Foreign: foreign(eco, p.Metadata), Unsure: unsure(eco, p.Metadata), Pro: pro})
 		}
 	}
 	return out, nil
 }
 
-// OSEcosystem returns the OSV ecosystem of the system under sysroot, from
-// etc/os-release ("" when unknown).
-func OSEcosystem(sysroot string) string {
-	if sysroot == "" {
-		return ""
-	}
-	data, err := readSmall(filepath.Join(sysroot, "etc", "os-release"))
-	if err != nil {
-		return ""
-	}
-	id := ""
-	for _, line := range strings.Split(string(data), "\n") {
-		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "ID="); ok {
-			id = strings.Trim(v, `"'`)
+// ubuntuPro tells whether the Ubuntu Pro (ESM) repositories are enabled: the
+// fixes reserved to subscribers can then be installed.
+func ubuntuPro(sysroot string) bool {
+	for _, f := range []string{"ubuntu-esm-infra", "ubuntu-esm-apps"} {
+		for _, ext := range []string{".list", ".sources"} {
+			if _, err := os.Stat(filepath.Join(sysroot, "etc", "apt", "sources.list.d", f+ext)); err == nil {
+				return true
+			}
 		}
 	}
-	return map[string]string{"debian": "Debian", "ubuntu": "Ubuntu", "alpine": "Alpine", "rhel": "Red Hat",
-		"rocky": "Rocky Linux", "almalinux": "AlmaLinux", "opensuse-leap": "openSUSE", "sles": "SUSE"}[id]
+	return false
 }
 
 var (

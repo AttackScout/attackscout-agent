@@ -10,7 +10,7 @@ Severities, from lowest: `info`, `low`, `medium`, `high`, `critical`. The defaul
 
 Ready-made integrations, with SARIF reports:
 
-- [GitHub Actions](github-actions.md): `uses: AttackScout/attackscout-agent@v0.3.0`, alerts in the Security tab.
+- [GitHub Actions](github-actions.md): `uses: AttackScout/attackscout-agent@v0.3.2`, alerts in the Security tab.
 - [GitLab CI](gitlab-ci.md): `include:` the template, SARIF and JSON artifacts.
 - [Azure DevOps](azure-devops.md): YAML template or the `AttackScoutAgent@0` task, Scans tab.
 
@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AttackScout/attackscout-agent@v0.3.0
+      - uses: AttackScout/attackscout-agent@v0.3.2
         with:
           fail-on: high
 ```
@@ -36,7 +36,7 @@ jobs:
 
 ```yaml
 include:
-  - remote: https://raw.githubusercontent.com/AttackScout/attackscout-agent/v0.3.0/ci/gitlab/attackscout-agent.gitlab-ci.yml
+  - remote: https://raw.githubusercontent.com/AttackScout/attackscout-agent/v0.3.2/ci/gitlab/attackscout-agent.gitlab-ci.yml
 ```
 
 ## Azure Pipelines
@@ -57,6 +57,7 @@ steps:
 
 ## Notes
 
+- On a CI runner, add `--sysroot ""` so that the packages of the runner are not scanned as if they were yours. The ready-made integrations do it.
 - A CI runner sees the checked-out project, not your production server. In CI it is most useful for lockfiles and Terraform files (`--project`); the file and configuration checks need the real web root and configuration, so run those on the server.
 - `attackscout-agent db update` is the only step that needs the network. Keep the database directory (`--db DIR`) between runs to avoid downloading it each time. See [network and offline use](offline-and-network.md).
 - Exit code `2` means a usage error (unknown flag, unknown language, unknown severity).

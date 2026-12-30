@@ -60,7 +60,7 @@ func TestLoadCache(t *testing.T) {
 		if _, ok := Default().Products[p]; !ok {
 			t.Errorf("%s missing from the embedded table", p)
 		}
-		if Slugs[p] == "" {
+		if (Slugs[p] == "") != (p == "iis") { // IIS is not on endoflife.date
 			t.Errorf("%s has no endoflife.date name", p)
 		}
 	}

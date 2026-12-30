@@ -28,7 +28,7 @@ attackscout-agent help               print the usage
 | `--output FILE` | Write the report to a file instead of the standard output |
 | `--fail-on SEV` | Exit 1 when a finding is at least `critical`, `high`, `medium`, `low` or `info`. Default `none` |
 | `--no-audit-link` | Hide the closing link to the free external audit (text output only; JSON and SARIF never contain it) |
-| `--sysroot DIR` | Where the dpkg, rpm and apk databases and `etc/os-release` are read. Default `/` (none on Windows) |
+| `--sysroot DIR` | Where the dpkg, rpm and apk databases and `etc/os-release` are read. Default `/` (none on Windows). `--sysroot ""` skips the system packages (CI runner, container image) |
 | `--lang LANG` | `en` (default) or `fr` |
 | `--online` | Query api.osv.dev (sends package names, versions and ecosystems only) |
 | `--db DIR` | Database directory (OSV archives, CISA KEV, EPSS, endoflife.date). Default: user cache directory + `attackscout-agent` |
@@ -81,7 +81,7 @@ Flags may come before, between or after the two files. `diff` reads two files an
 | `0` | Success |
 | `1` | A finding reached `--fail-on` (`diff`: a new finding); `affected`: the server is affected; `db update`: a source failed |
 | `2` | Usage error: no command, unknown command or flag, unknown format, severity or language, output file not writable, unreadable `--baseline` or `diff` report |
-| `3` | `affected` cannot tell: CVE databases missing for an ecosystem |
+| `3` | `affected` cannot tell: CVE databases missing, outdated or partly unreadable, distribution or release not covered |
 
 `attackscout-agent help`, `--help` and `scan --help` or `db update --help` print the usage, with these codes and examples, on the standard output and exit `0`.
 

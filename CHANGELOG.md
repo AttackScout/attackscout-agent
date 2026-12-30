@@ -9,8 +9,35 @@ Every release has its own section: the release workflow refuses a tag without on
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-30
+
+**Who is concerned:** everyone who scanned the system packages of a server with 0.2.0 to 0.3.1. On **Ubuntu**, the report said "no known CVE" for every package, whatever its state: that was false. `affected CVE-...` also answered "not affected" for Ubuntu packages. On **Rocky Linux**, about half of the packages to update were missed, and some were reported by mistake; on **Red Hat**, about a quarter of the packages reported were up to date. On Debian, Alpine and AlmaLinux the CVEs were found, but often without the version that fixes them, and those exploited in the wild (CISA KEV) were not flagged. Upgrade, run `attackscout-agent db update`, then scan again. The CVEs of lockfiles (npm, Composer, PyPI, NuGet, Go, RubyGems, Maven) were not concerned.
+
+### Fixed
+
+- Ubuntu: no CVE was ever found on an LTS release. OSV names it `Ubuntu:24.04:LTS`, the inventory `Ubuntu:24.04`, and the two were compared as different systems. In addition, about 84% of the Ubuntu records were silently dropped because of a field that the reader did not know (`source`, in the severities).
+- A record with an unknown field is now read. A record that still cannot be read is counted and the report says so.
+- Debian and Ubuntu: the version of the source package is compared, as the security trackers do, instead of the version of the binary package (`bsdutils 1:2.39` is built from `util-linux 2.39`: its CVEs were missed). The fixed version is now given for every package. A CVE and the advisories that mention it are counted once.
+- Rocky Linux: releases 8, 9 and 10 were mixed, and the advisories that name only the source package (`bzip2` for `bzip2-libs`) were ignored. On a Rocky Linux 9 test server, 131 of the 276 packages now reported were missed, and 20 were reported by mistake.
+- Red Hat: the advisories of other products and support streams were mixed with the ones of the system. On a Red Hat 9 test system, 26 of the 100 packages reported were up to date.
+- Red Hat, Rocky Linux and AlmaLinux: a package is no longer compared with the builds of another module stream (`nodejs:18` with `nodejs:20`).
+- CISA KEV and EPSS: they were never matched with the packages of a distribution, whose records are named `UBUNTU-CVE-...`, `DEBIAN-CVE-...` or `RLSA-...`. A CVE exploited in the wild is now critical there too.
+- `--online`: same corrections for the packages of a distribution, and one unreadable record no longer makes the whole lookup fail.
+- `db update` always ended with an error (exit code 1), because it asked endoflife.date for IIS and PrestaShop, which are not there: `attackscout-agent db update && attackscout-agent scan` never started the scan. Their end of life still comes from the table of the binary.
+- `diff`: the flag of the CVEs exploited in the wild was not read from the reports.
+
+### Added
+
+- The tool says what it could not check, in every format (`cve_gaps` in JSON, tool notifications in SARIF): database absent, unreadable, more than 7 days old or partly unreadable; distribution not covered; release without data or no longer followed; packages of third-party repositories (Docker, PostgreSQL, NodeSource, PPAs...); package database that cannot be read; module streams. In these cases it never says "no known CVE" and the check is never `pass`; `affected` exits with `3`, unless only packages from another source are concerned.
+- `cve_status` can be `partial` (looked up, with incomplete data). New JSON fields: `release`, `cve_without_update`, `old_kernel`, and on vulnerabilities `fixed_ubuntu_pro` and `vendor_severity`.
+
 ### Changed
 
+- System packages: one entry per source package to update, with the number of CVEs that the update fixes. The CVEs that the distribution has not fixed yet are summed up in one line, and so are the ones fixed for Ubuntu Pro subscribers only; all of them are in the JSON report. They no longer count for `--fail-on`, except when they are exploited in the wild.
+- `db update` prepares an index next to each archive. On an Ubuntu 24.04 server with 1,065 packages, a scan takes about 1 second instead of 5 minutes, with about 120 MB of memory instead of 2.8 GB. The index of Ubuntu takes about 25 seconds with two cores; the first scan makes it when `db update` was not run again after the upgrade.
+- A CVE that Debian calls "unimportant" or Ubuntu "negligible" is `low`, whatever its CVSS score.
+- The GitHub Action, the GitLab and Azure DevOps templates and the default command of the Docker image no longer scan the packages of the CI machine or of the image, and no longer download the database of its distribution. Add `--sysroot /` to the arguments, and the distribution to `ecosystems`, to do it anyway.
+- SUSE Linux Enterprise and openSUSE are no longer announced as covered: their results were not verified. Their packages are listed, and the report says that their CVEs are not checked.
 - README: PyPI and Docker Hub badges, `pip install attackscout` in the install table (the package is published since 0.3.1).
 - winget: manifests for 0.3.1 in `packaging/winget` (hashes from the release `checksums.txt`), ready for a pull request to `microsoft/winget-pkgs`; the French README no longer announces winget as available.
 
@@ -135,7 +162,8 @@ Every release has its own section: the release workflow refuses a tag without on
 
 - First release: end of life, CVEs (OSV) in lockfiles, sensitive files, permissions, web server headers, `wp-config.php` and certificates. Read only, no network by default.
 
-[Unreleased]: https://github.com/AttackScout/attackscout-agent/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/AttackScout/attackscout-agent/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/AttackScout/attackscout-agent/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/AttackScout/attackscout-agent/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.6...v0.3.0
 [0.2.6]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.5...v0.2.6

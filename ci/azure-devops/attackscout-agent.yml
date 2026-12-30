@@ -16,7 +16,7 @@
 parameters:
   - name: version
     type: string
-    default: "0.3.1"
+    default: "0.3.2"
   - name: path
     type: string
     default: "$(Build.SourcesDirectory)"
@@ -62,19 +62,18 @@ steps:
 
   - ${{ if eq(parameters.dbUpdate, true) }}:
       - bash: |
-          if [ -n "${{ parameters.ecosystems }}" ]; then
-            attackscout-agent db update --ecosystems "${{ parameters.ecosystems }}" || echo "##vso[task.logissue type=warning]some databases could not be downloaded"
-          else
-            attackscout-agent db update || echo "##vso[task.logissue type=warning]some databases could not be downloaded"
-          fi
+          # not the database of the agent's own distribution: its packages are not scanned
+          eco="${{ parameters.ecosystems }}"
+          attackscout-agent db update --ecosystems "${eco:-npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven}" || echo "##vso[task.logissue type=warning]some databases could not be downloaded"
         displayName: Update the vulnerability databases
 
   - bash: |
       set -uo pipefail
       out="$(Build.ArtifactStagingDirectory)/CodeAnalysisLogs"
       mkdir -p "$out"
-      attackscout-agent scan --root "${{ parameters.path }}" --project "${{ parameters.path }}" --format sarif --output "$out/attackscout-agent.sarif" ${{ parameters.args }} || true
-      attackscout-agent scan --root "${{ parameters.path }}" --project "${{ parameters.path }}" --fail-on "${{ parameters.failOn }}" --no-audit-link ${{ parameters.args }}
+      # --sysroot "": the packages of the build agent are not the ones of the project
+      attackscout-agent scan --sysroot "" --root "${{ parameters.path }}" --project "${{ parameters.path }}" --format sarif --output "$out/attackscout-agent.sarif" ${{ parameters.args }} || true
+      attackscout-agent scan --sysroot "" --root "${{ parameters.path }}" --project "${{ parameters.path }}" --fail-on "${{ parameters.failOn }}" --no-audit-link ${{ parameters.args }}
     displayName: Scan with attackscout-agent
 
   - task: PublishBuildArtifacts@1

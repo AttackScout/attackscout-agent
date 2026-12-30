@@ -31,6 +31,20 @@ func TestCIIntegrations(t *testing.T) {
 			t.Errorf("%s writes no SARIF report", p)
 		}
 	}
+	// the packages of the CI machine are not the ones of the project
+	for _, p := range []string{"action.yml", "ci/gitlab/attackscout-agent.gitlab-ci.yml", "ci/azure-devops/attackscout-agent.yml"} {
+		for _, line := range strings.Split(read(p), "\n") {
+			if strings.Contains(line, "attackscout-agent scan ") && !strings.Contains(line, `scan --sysroot "" `) {
+				t.Errorf("%s scans the packages of the CI machine: %s", p, strings.TrimSpace(line))
+			}
+			if strings.Contains(line, "attackscout-agent db update") && !strings.Contains(line, "--ecosystems") {
+				t.Errorf("%s downloads the database of the CI machine: %s", p, strings.TrimSpace(line))
+			}
+		}
+	}
+	if s := read("ci/azure-devops/extension/tasks/AttackScoutAgentV0/index.js"); !strings.Contains(s, `["--sysroot", "", "--root"`) {
+		t.Error("the Azure DevOps task scans the packages of the CI machine")
+	}
 	for _, line := range strings.Split(read("action.yml"), "\n") {
 		if desc, ok := strings.CutPrefix(line, "description: "); ok {
 			if n := len([]rune(strings.TrimSpace(desc))); n > 125 {

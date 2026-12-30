@@ -73,7 +73,7 @@ function split(s) {
 }
 
 async function main() {
-  const version = input("version", "0.3.1").replace(/^v/, "");
+  const version = input("version", "0.3.2").replace(/^v/, "");
   const target = input("path", process.env.BUILD_SOURCESDIRECTORY || ".");
   const failOn = input("failOn", "high");
   const extra = split(input("args", ""));
@@ -81,8 +81,9 @@ async function main() {
   const bin = await install(version);
 
   if (input("dbUpdate", "true") === "true") {
-    const eco = input("ecosystems", "");
-    const code = run(bin, eco ? ["db", "update", "--ecosystems", eco] : ["db", "update"]);
+    // not the database of the agent's own distribution: its packages are not scanned
+    const eco = input("ecosystems", "npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven");
+    const code = run(bin, ["db", "update", "--ecosystems", eco]);
     if (code !== 0) {
       console.log("##vso[task.logissue type=warning]some databases could not be downloaded");
     }
@@ -90,7 +91,8 @@ async function main() {
 
   fs.mkdirSync(sarifDir, { recursive: true });
   const sarif = path.join(sarifDir, "attackscout-agent.sarif");
-  const common = ["--root", target, "--project", target, ...extra];
+  // an empty --sysroot: the packages of the build agent are not the ones of the project
+  const common = ["--sysroot", "", "--root", target, "--project", target, ...extra];
   run(bin, ["scan", ...common, "--format", "sarif", "--output", sarif]);
   console.log(`##vso[artifact.upload containerfolder=CodeAnalysisLogs;artifactname=CodeAnalysisLogs]${sarif}`);
   const code = run(bin, ["scan", ...common, "--fail-on", failOn, "--no-audit-link"]);

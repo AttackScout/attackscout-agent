@@ -35,6 +35,20 @@ func mdCode(s string) string {
 	return "`" + strings.ReplaceAll(MDCell(s), "`", "'") + "`"
 }
 
+// markdownUpdate is the row of the update of a system package.
+func markdownUpdate(u update, lang string) string {
+	sev := i18n.M("sev." + u.severity().String()).Render(lang)
+	if u.severity() >= scan.High {
+		sev = "**" + sev + "**"
+	}
+	cves, exploited, _ := u.cves()
+	what := u.title().Render(lang) + ": " + list(cves, lang)
+	if len(exploited) > 0 {
+		what += " " + i18n.M("report.md.kev").Render(lang) + " (" + list(exploited, lang) + ")"
+	}
+	return fmt.Sprintf("| %s | %s | %s | %s |", sev, MDCell(what), mdCode(list(u.versions, lang)), MDCell(i18n.M("cve.fix", list(u.names, lang), u.target).Render(lang)))
+}
+
 // Markdown writes a report ready to paste into a pull request, an issue or a
 // CI job summary: the summary by severity, then the findings in a table, the
 // most severe first. auditLink adds the invitation to the free external audit.
@@ -51,11 +65,17 @@ func Markdown(w io.Writer, r scan.Report, version, lang string, auditLink bool) 
 		fmt.Fprintf(&b, "\n%s\n", t("report.none"))
 	} else {
 		fmt.Fprintf(&b, "\n| %s | %s | %s | %s |\n|---|---|---|---|\n", t("report.md.sev"), t("report.md.finding"), t("report.md.where"), t("report.md.fix"))
-		for i, f := range r.Findings {
+		all := entries(r)
+		for i, en := range all {
 			if i == maxMarkdownRows {
-				fmt.Fprintf(&b, "\n%s\n", t("report.md.more", len(r.Findings)-maxMarkdownRows))
+				fmt.Fprintf(&b, "\n%s\n", t("report.md.more", len(all)-maxMarkdownRows))
 				break
 			}
+			if en.update != nil {
+				fmt.Fprintln(&b, markdownUpdate(*en.update, lang))
+				continue
+			}
+			f := *en.finding
 			sev := t("sev." + f.Severity.String())
 			if f.Severity >= scan.High {
 				sev = "**" + sev + "**"
@@ -75,6 +95,15 @@ func Markdown(w io.Writer, r scan.Report, version, lang string, auditLink bool) 
 				}
 			}
 			fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", sev, MDCell(what), where, MDCell(f.Fix.Render(lang)))
+		}
+	}
+	for _, m := range unfixedLines(r) {
+		fmt.Fprintf(&b, "\n%s\n", m.Render(lang))
+	}
+	if len(r.Gaps) > 0 {
+		fmt.Fprintf(&b, "\n**%s**\n\n", t("report.gaps"))
+		for _, g := range r.Gaps {
+			fmt.Fprintf(&b, "- %s\n", MDCell(GapMessage(g).Render(lang)))
 		}
 	}
 	if !r.KEVLoaded {

@@ -7,7 +7,7 @@
 ```yaml
 # .gitlab-ci.yml
 include:
-  - remote: https://raw.githubusercontent.com/AttackScout/attackscout-agent/v0.3.1/ci/gitlab/attackscout-agent.gitlab-ci.yml
+  - remote: https://raw.githubusercontent.com/AttackScout/attackscout-agent/v0.3.2/ci/gitlab/attackscout-agent.gitlab-ci.yml
 
 attackscout-agent:
   variables:
@@ -20,12 +20,14 @@ Run it on a schedule too (CI/CD > Schedules): new CVEs are published every day, 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ATTACKSCOUT_VERSION` | `0.3.1` | Image tag |
+| `ATTACKSCOUT_VERSION` | `0.3.2` | Image tag |
 | `ATTACKSCOUT_PATH` | `.` | Directory scanned as web root and project |
 | `ATTACKSCOUT_FAIL_ON` | `high` | `critical`, `high`, `medium`, `low`, `info` or `none` |
 | `ATTACKSCOUT_ARGS` | | Extra `scan` arguments |
 | `ATTACKSCOUT_DB_UPDATE` | `true` | Download the databases before the scan |
-| `ATTACKSCOUT_ECOSYSTEMS` | | OSV ecosystems to download; empty for the defaults |
+| `ATTACKSCOUT_ECOSYSTEMS` | | OSV ecosystems to download; empty for npm, Packagist, PyPI, NuGet, Go, RubyGems and Maven |
+
+The system packages of the job image are not scanned: they are not the ones of your server. Add `--sysroot DIR` to `ATTACKSCOUT_ARGS` to scan an extracted image.
 
 ## Reports
 
@@ -41,10 +43,10 @@ On a shell runner, download the release archive and run the same commands:
 ```yaml
 attackscout-agent:
   script:
-    - curl -fsSLO https://github.com/AttackScout/attackscout-agent/releases/download/v0.3.1/attackscout-agent_0.3.1_linux_amd64.tar.gz
-    - tar -xzf attackscout-agent_0.3.1_linux_amd64.tar.gz
-    - ./attackscout-agent db update
-    - ./attackscout-agent scan --root . --project . --fail-on high --no-audit-link
+    - curl -fsSLO https://github.com/AttackScout/attackscout-agent/releases/download/v0.3.2/attackscout-agent_0.3.2_linux_amd64.tar.gz
+    - tar -xzf attackscout-agent_0.3.2_linux_amd64.tar.gz
+    - ./attackscout-agent db update --ecosystems npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven
+    - ./attackscout-agent scan --sysroot "" --root . --project . --fail-on high --no-audit-link
 ```
 
 What is scanned: [how deep the CVE scan goes](cve-scanning-depth.md).
