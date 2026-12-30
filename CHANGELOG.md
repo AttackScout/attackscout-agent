@@ -11,10 +11,35 @@ Every release has its own section: the release workflow refuses a tag without on
 
 ## [0.3.3] - 2026-12-31
 
-**Who is concerned:** everyone who relied on the answer "not affected" (exit code `0`) of `affected`, from 0.2.4 to 0.3.2. **It was wrongly given when the tool had only found nothing.** The worst case: `affected CVE-2026-157840` (Linux kernel) answered "not affected" on AlmaLinux 9, whose kernel had no fix, and in the containers without a kernel package (Debian, Ubuntu, AlmaLinux, Alpine). Upgrade, run `attackscout-agent db update`, and ask again about the CVEs that matter to you.
+**In three lines:**
+
+- "Not affected" and `pass` now mean that the tool looked. When it could not read something, it says "unknown" or `partial`, and names the file.
+- **Every earlier version could reassure you wrongly**: a lockfile cut short or forbidden, a mistyped directory, a flaw that the distribution had not published yet. Upgrade, run `attackscout-agent db update`, and ask again about the CVEs that matter to you.
+- In your scripts, expect the exit code `3` ("to check") more often, and the new status `partial`.
+
+**The worst case:** `affected CVE-2026-157840` (Linux kernel) answered "not affected", exit code `0`, on AlmaLinux 9, whose kernel had no fix, and in the containers without a kernel package (Debian, Ubuntu, AlmaLinux, Alpine).
+
+### Security
+
+- **A database planted by another account.** Without `HOME`, the usual case of a systemd service, the CVE database was read in `/tmp/attackscout-agent`, where any account of the machine can write: it could make a scan run by root answer "not affected". The temporary directory is no longer used: root reads `/var/cache/attackscout-agent`, any other account must name a directory with `--db`. Root now refuses a database that another account can change. The answer to the question on anonymous statistics was read in the same place, and no longer is.
+- **A file of the site could stop the tool for ever.** A named pipe called by a `requirements.txt` (`-r pipe`), or in the place of a plugin file, was opened and never answered. Only regular files are opened now; reading a file stops after one minute, a directory after five, and a local command (`php -v`...) after ten seconds.
+- A `requirements.txt` could include, through a link, a file outside of the project, whose lines then appeared in the report as dependencies. The links that leave the directory are no longer followed.
+- Built with Go 1.27.5 instead of 1.26.3, and with up-to-date modules: with the previous ones, `govulncheck` found 29 known vulnerabilities that the code reaches; it finds none now. The CI checks it on every change.
+- The container image is based on Alpine 3.25: Alpine 3.20 has no longer had security fixes since 1 April 2026.
 
 ### Fixed
 
+- `affected` answered "not affected", and `scan` showed `pass`, when a file or a directory could not be read: forbidden, cut short, malformed, larger than 64 MB, more than 8 levels deep, or `--project` and `--root` that do not exist. `affected` now answers "unknown", exit code `3`, with the name of the file; the checks of `scan` are `partial`, or `not_checked` when the web root itself cannot be read.
+- What could not be read was only in the JSON report. It is now in the text, Markdown and SARIF reports too.
+- A directory given with `--root` or `--project` that is a link (`/var/www/site` to `releases/42`) was not entered at all, and every check passed.
+- npm: a package written without `resolved` in `package-lock.json` (packages bundled inside another one, or npm set to leave it out) was taken for a part of the project, and its CVEs were never reported.
+- A package that is there without a comparable version (taken from Git, version set outside of the file) was left out. It is now listed, and "not checked".
+- The packages that no file lists were not mentioned: `node_modules` or `vendor` without a lockfile, indirect dependencies of a `pom.xml`, a `.csproj` or a `requirements.txt` that is not fully pinned, formats not read (`bun.lock`, `uv.lock`, Gradle...). The report now says so, and `affected` answers "unknown" when the CVE concerns that language. It also does when no project was read.
+- A package database of the system (dpkg, apk, rpm) that could not be opened, or cut short, was skipped without a word.
+- An index of the CVE database that lost one of its files gave no CVE, and no error.
+- `wp-config.php` that cannot be read was `pass`; it is `not_checked`. A runtime whose version is not in the end-of-life table was `pass`; the check is `partial` or `not_checked`. A nginx or Apache file that cannot be read makes the check `partial`. A certificate file with a damaged certificate says so.
+- Container image: the documented command that keeps the databases in a volume failed (`permission denied`), because the volume belonged to root.
+- `diff` said "fixed" for a finding that the new scan could not check. It is now "not verified". The badge is yellow, not green, when the CVEs were not checked or something could not be read.
 - `affected` wrongly answered "not affected", with exit code `0`, when no source said so. It now needs one: the record of the distribution, or an installed version that has the published fix. The answer names the record. Otherwise it is "unknown", exit code `3`, with the reason and the page or the command of the distribution:
   - Alpine, Red Hat, AlmaLinux and Rocky Linux publish a CVE only once it is fixed: without an advisory for this number, the answer is unknown (Rocky Linux already said so, but blamed the database);
   - a number absent from the data (too recent, not public, mistyped) is unknown, on every distribution and for the projects (npm, Composer, PyPI...);
@@ -27,16 +52,24 @@ Every release has its own section: the release workflow refuses a tag without on
 - Ubuntu 24.04, up to date: `apt` and `libapt-pkg` were announced as packages from another source and not checked, because their maintainer has a Debian address.
 - In a minimal system without root certificates (`debian:12-slim`, `ubuntu:24.04`...), `db update` failed and `affected` answered "unknown" without saying why. Both now say what to install, with the command of the distribution. When the certificates are installed and a proxy replaces the ones of the servers, `db update` says so. The exit codes do not change.
 - `db update`: the 10-minute limit applied to the download of a whole archive, too short for the 1 GB of Ubuntu below about 14 Mbit/s. It now applies to each part of 16 MB.
-- `go install` failed with Go 1.27 (`undefined: http2.TrailerPrefix` in gRPC, through `golang.org/x/net` 0.54.0). `golang.org/x/net` goes to 0.55.0; the results do not change. CI now compiles the agent with the minimum Go version and with the latest one.
+- `go install` failed with Go 1.27 (`undefined: http2.TrailerPrefix` in gRPC, through `golang.org/x/net` 0.54.0). CI now compiles the agent with the minimum Go version and with the latest one.
 
 ### Changed
 
 - **Scripts:** `affected` returns `3` in many cases where it returned `0`. Treat `3` as "to check", not as an error of the tool.
+- **JSON:** a check can have the status `partial`, and the field `not_read`. `diff --format json` has the list `unverified`.
+- Lockfiles and exposed files are searched 64 levels deep, instead of 8 and 10.
+- **Services:** root without `HOME` now looks for the database in `/var/cache/attackscout-agent`. Run `db update` once in the same service, or name the directory with `--db`.
+- The text and Markdown reports count the checks that are complete, partial and not done, under the count of the findings.
+- Building from source needs Go 1.26.12.
 - `affected --online` also sends to osv.dev the identifier of the CVE, to read its record.
 - `db update` takes about 50 seconds instead of 1 min 53 in a new Ubuntu 24.04 container, and 19 seconds instead of 41 on Debian 12 (measured on 30 December 2026 on one fast line; a line slower than about 100 Mbit/s gains less). The archives larger than 32 MB are downloaded through four connections to the same server, then checked against their checksum, and an archive is indexed while the next one is downloaded. The data and the results are the same.
 
 ### Added
 
+- A [security policy](SECURITY.md), and a form to report a wrong result.
+- README: the test coverage, which the CI compares with the measure, and links to what was verified and to this changelog.
+- `affected --json`: the field `read_errors`.
 - `affected --json`: the fields `reasons` (why the answer is unknown, with `url` and `command`) and `sources` (the records that allow "not affected").
 - `affected --json`: the field `hint`, when the answer is `unknown` because the databases cannot be downloaded.
 - README: an example with CVE-2026-136270 (glibc).

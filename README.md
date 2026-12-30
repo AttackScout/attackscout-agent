@@ -3,6 +3,7 @@
 This tool checks a website from inside its server. It complements [AttackScout](https://attackscout.com/en?utm_source=attackscout-agent&utm_medium=readme&utm_campaign=readme&utm_content=top), which audits what the Internet sees of a domain. This tool is separate and free; it is not part of the AttackScout service.
 
 [![CI](https://github.com/AttackScout/attackscout-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/AttackScout/attackscout-agent/actions/workflows/ci.yml)
+[![Test coverage: 95%, checked by the CI](https://img.shields.io/badge/coverage-95%25-brightgreen)](https://github.com/AttackScout/attackscout-agent/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/AttackScout/attackscout-agent)](https://github.com/AttackScout/attackscout-agent/releases)
 [![Go Reference](https://pkg.go.dev/badge/github.com/attackscout/attackscout-agent.svg)](https://pkg.go.dev/github.com/attackscout/attackscout-agent)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -10,7 +11,7 @@ This tool checks a website from inside its server. It complements [AttackScout](
 [![PyPI](https://img.shields.io/pypi/v/attackscout)](https://pypi.org/project/attackscout/)
 [![Docker Hub](https://img.shields.io/docker/v/attackscout/agent?sort=semver&label=docker%20hub)](https://hub.docker.com/r/attackscout/agent)
 
-[Français](README.fr.md) | [Documentation](docs/index.md)
+[Français](README.fr.md) | [Documentation](docs/index.md) | **[How deep the CVE scan goes, and what was verified](docs/cve-scanning-depth.md)** | [Changelog](CHANGELOG.md) | [Security policy](SECURITY.md)
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/install.sh | sh && attackscout-agent db update && attackscout-agent scan --explain
@@ -27,6 +28,8 @@ curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/
 - **Prioritised.** CVEs exploited in the wild (CISA KEV) first, then by [EPSS](https://www.first.org/epss/) probability of exploitation and CVSS score. `affected CVE-...` answers "is this server hit by today's CVE?" in one command; `--baseline` shows only what is new since the last scan, and `diff` compares two reports (new, fixed, unchanged), with a Markdown output ready for a pull request comment.
 
 > **Ubuntu users of 0.3.1 and earlier:** these versions said "no known CVE" for every Ubuntu package, which was false. Upgrade to 0.3.3, run `attackscout-agent db update` and scan again ([changelog](CHANGELOG.md)).
+>
+> **Everyone, up to 0.3.2:** `affected` could say "not affected", and `scan` could say "pass", when a file or a directory could not be read. 0.3.3 says "unknown" or "partial", and names the place. Ask again about the CVEs that matter to you.
 
 ## Contents
 
@@ -67,7 +70,7 @@ Packages:
 | Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.3.3-1.x86_64.rpm` (from the release) |
 | Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.3_x86_64.apk` (from the release) |
 | PyPI (pip, pipx, uv) | `pipx install attackscout` or `pip install attackscout` (wheel per platform, the Go binary inside; since 0.3.1) |
-| Go 1.26+ | `go install github.com/attackscout/attackscout-agent@latest` |
+| Go 1.26.12+ | `go install github.com/attackscout/attackscout-agent@latest` |
 | Docker | `docker run --rm -v "$PWD:/src:ro" attackscout/agent` (Docker Hub), or `ghcr.io/attackscout/attackscout-agent:0.3.3` (GHCR) |
 | winget (Windows) | Coming soon: the package is not yet accepted in `microsoft/winget-pkgs`. Use the script or Scoop meanwhile. |
 | pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.3.3`, hook `attackscout-agent` |
@@ -127,6 +130,7 @@ Checks
   [fail          ] End of life - End-of-life table embedded in the binary, dated 2026-11-25
   [not checked   ] CVE (OSV) - CVEs not checked for 5 components that OSV does not track (WordPress, Joomla extensions, ...)
   [fail          ] Sensitive files
+  [pass          ] phpinfo pages
   [not applicable] File permissions - Not applicable on Windows: Unix permission bits do not exist there and ACLs are not read
   [fail          ] wp-config.php
   [fail          ] Web server configuration
@@ -149,6 +153,7 @@ Findings
   [...]
 
 Summary: 4 critical, 4 high, 5 medium, 10 low, 0 info
+Checks: 6 complete, 0 partial, 1 not done
 CISA KEV list not downloaded: run "attackscout-agent db update" to flag exploited vulnerabilities.
 
 This scan sees the inside of the server. To see what the Internet sees, run the free external audit:
@@ -187,11 +192,13 @@ The exit code is `1` here, `0` when the server is not affected, `3` when the too
 
 - Alpine, Red Hat, AlmaLinux and Rocky Linux publish a CVE only once it is fixed: before that, the tool cannot know whether you are affected;
 - the flaw is in the Linux kernel and you ask from a container: the kernel is the one of the host machine, ask there;
-- the number is not in the data: too recent, not public yet, or without any package of your distribution.
+- the number is not in the data: too recent, not public yet, or without any package of your distribution;
+- a file or a directory could not be read: forbidden, cut short, too large, named pipe, link to another place, mistyped `--project`. The answer names it;
+- the CVE is about a library, and a file of the project does not list every package (`pom.xml`, `requirements.txt` without `==`, `node_modules` without a lockfile), or no project was read.
 
 ## What it checks
 
-Every finding has a stable identifier, a severity (`info`, `low`, `medium`, `high`, `critical`), a short message and a fix. Each check reports one status: `pass`, `fail`, `not_applicable` or `not_checked`. A check that makes no sense on a system says `not_applicable`; a check that could not run says `not_checked`. Neither is ever shown as `pass`.
+Every finding has a stable identifier, a severity (`info`, `low`, `medium`, `high`, `critical`), a short message and a fix. Each check reports one status: `pass`, `fail`, `partial`, `not_applicable` or `not_checked`. A check that makes no sense on a system says `not_applicable`; a check that could not run says `not_checked`; a check that found nothing, without having read everything, says `partial`. None of them is ever shown as `pass`, and the report names each place that was not read.
 
 | Check | What it looks at | Guide |
 |---|---|---|
@@ -223,7 +230,7 @@ It reads certificate **files** on disk. It does not open a connection to your si
 | `--sysroot DIR` | Where to read the dpkg, rpm and apk databases. Default `/` |
 | `--lang en\|fr` | Report language. Default `en` |
 | `--online` | Look up CVEs with api.osv.dev instead of the local database |
-| `--db DIR` | Database directory (OSV, CISA KEV, EPSS, endoflife.date). Default: user cache directory + `attackscout-agent` |
+| `--db DIR` | Database directory (OSV, CISA KEV, EPSS, endoflife.date). Default: user cache directory + `attackscout-agent`; for root without `HOME`, or with the `HOME` of another account, `/var/cache/attackscout-agent`. Never in `/tmp`. Root refuses a database that another account can change |
 | `--explain` | Under each finding: what is wrong in plain words, the risk, the first step and who to tell, and a guide. Always present in JSON (`explain`) |
 | `--baseline FILE` | Show only the findings absent from `FILE`, a previous `--format json` report. `--fail-on` then applies to new findings only |
 | `--min-epss P` | Hide CVEs whose EPSS score is below `P` (0 to 1, for example `0.1`). CVEs exploited in the wild are always shown |
@@ -339,7 +346,7 @@ Nothing about your server unless you agree: the default scan makes no network re
 
 ### How do I check for exposed .env, .git or backup files in the web root?
 
-`scan` walks the web root (ten levels deep, `node_modules` and `vendor` skipped) and reports `.env`, `.git/`, SQL dumps, archives, `phpinfo.php`, logs and private keys by name. It never opens their contents. See [exposed files](docs/exposed-files-web-root.md).
+`scan` walks the web root (64 levels deep, `node_modules` and `vendor` skipped) and reports `.env`, `.git/`, SQL dumps, archives, `phpinfo.php`, logs and private keys by name. It never opens their contents. See [exposed files](docs/exposed-files-web-root.md).
 
 ### How do I check security headers (HSTS, CSP) in nginx or Apache?
 
@@ -377,9 +384,10 @@ This tool sees the inside of your server. It cannot see what a visitor or a scan
 - `affected` cannot link a package from another source to the CVE when its name differs from the one of the distribution (`docker-ce` and `docker.io`): it lists it as "not checked" next to the answer.
 - For languages, version comparison is done by osv-scalibr: SemVer for npm, Composer rules for Packagist, PEP 440 for PyPI, NuGet and Go rules. Composer branch names (`dev-main`) cannot be compared.
 - A constraint (`requests>=2.20`, `.csproj` reference, Terraform `~> 5.0`) is replaced by its smallest version: certainty `medium`.
-- `vendor/composer/installed.json` is not read: `composer.lock` is.
+- `vendor/composer/installed.json` and the content of `node_modules` are not read: `composer.lock`, `package-lock.json`, `yarn.lock` and `pnpm-lock.yaml` are. Without them, and with the formats that the tool does not read (`bun.lock`, `uv.lock`, `Pipfile.lock`, Gradle...), the report says which packages were left out.
+- `pom.xml`, `.csproj` and a `requirements.txt` that is not fully pinned do not list the indirect dependencies: the report says so, and `affected` answers "unknown" when the CVE concerns that language.
+- Links are followed inside the directory given, not out of it: name the other place with `--project`. The report lists the links left aside.
 - OSV does not cover WordPress plugins and themes, Joomla extensions or the PHP, nginx and Apache version numbers: those are checked for end of life only, and reported as "CVEs not checked". Distribution builds of PHP, nginx and Apache are matched through their dpkg / rpm / apk package.
-- `pom.xml` versions set through properties or parent POMs are skipped: no network resolution is done.
 - Terraform and OpenTofu: versions are listed, the configuration is not analysed. [tfsec](https://github.com/aquasecurity/tfsec) and [Checkov](https://github.com/bridgecrewio/checkov) do that.
 - Without `db update`, the end-of-life table is as fresh as the release you run.
 - Permissions are not checked on Windows.

@@ -14,7 +14,7 @@ attackscout-agent is one static binary for Linux, macOS and Windows (amd64 and a
 | Arch Linux | `sudo pacman -U ./attackscout-agent-0.3.3-1-x86_64.pkg.tar.zst` |
 | Docker | `docker run --rm -v "$PWD:/src:ro" attackscout/agent` (Docker Hub), or `ghcr.io/attackscout/attackscout-agent:0.3.3` (GHCR) |
 | PyPI (pip, pipx, uv) | `pipx install attackscout` |
-| Go 1.26+ | `go install github.com/attackscout/attackscout-agent@latest` |
+| Go 1.26.12+ | `go install github.com/attackscout/attackscout-agent@latest` |
 | winget (Windows) | Coming soon: the package is not yet accepted in `microsoft/winget-pkgs`. Use the script or Scoop meanwhile. |
 | Binary | archives and `checksums.txt` on the [GitHub releases](https://github.com/AttackScout/attackscout-agent/releases) |
 

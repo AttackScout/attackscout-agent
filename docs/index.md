@@ -29,7 +29,7 @@ attackscout-agent is a free, open source, read-only command line tool that check
 
 ## How results are reported
 
-Every finding has a stable identifier, a severity (`info`, `low`, `medium`, `high`, `critical`), a message and a fix. Every check has one status: `pass`, `fail`, `not_applicable` or `not_checked`. A check that could not run is never reported as `pass`.
+Every finding has a stable identifier, a severity (`info`, `low`, `medium`, `high`, `critical`), a message and a fix. Every check has one status: `pass`, `fail`, `partial`, `not_applicable` or `not_checked`. A check that could not run, or could not read everything, is never reported as `pass`.
 
 ---
 

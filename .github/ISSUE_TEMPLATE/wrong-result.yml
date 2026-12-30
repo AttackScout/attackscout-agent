@@ -1,0 +1,55 @@
+name: Wrong result
+description: The tool says "not affected" or "pass" and should not, or reports a problem that is not there.
+title: "Wrong result: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A wrong answer matters more to us than anything else. Please remove host names, domains, paths and secrets from what you paste.
+        If the details are not public yet, write to the address of [SECURITY.md](https://github.com/AttackScout/attackscout-agent/blob/main/SECURITY.md) instead.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong?
+      options:
+        - It says "not affected" or "pass", and there is a problem
+        - It reports a problem that is not there
+        - It says "unknown", and the answer is known
+        - The fixed version or the severity is wrong
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of the tool
+      description: Output of "attackscout-agent version", and how it was installed.
+      placeholder: attackscout-agent 0.3.3, .deb package
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: Ubuntu 24.04, amd64, in a container
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and its output
+      description: The part that is wrong is enough. For "affected", add --json.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should it say?
+      description: The package, its installed version, and the CVE or the file concerned.
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source
+      description: The page that proves it, if you have it (security tracker of the distribution, advisory...).
