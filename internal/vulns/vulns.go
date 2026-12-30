@@ -119,13 +119,22 @@ func (r *Result) failed(code, eco string, comps []inventory.Component, idx []int
 	r.gap(g, idx...)
 }
 
-// unsupported records the system packages of a distribution without data.
+// unsupported records the system packages of a distribution without data, and
+// the packages of the projects without a version.
 func (r *Result) unsupported(comps []inventory.Component) {
 	for i, c := range comps {
+		if versionless(c) {
+			r.gap(Gap{Code: GapVersion, Ecosystem: c.Ecosystem, Names: []string{c.Name}}, i)
+		}
 		if c.Kind == inventory.KindSystemPackage && c.Ecosystem == "" {
 			r.gap(Gap{Code: GapDistro, Distro: c.Distro}, i)
 		}
 	}
+}
+
+// versionless: the package is there, and no file says in which version.
+func versionless(c inventory.Component) bool {
+	return c.Ecosystem != "" && c.Package != "" && c.Version == ""
 }
 
 func (r *Result) old(kernels map[int]bool) {
@@ -153,19 +162,13 @@ func ArchivePath(dir, eco string) string {
 // NewHTTPClient returns the client of the two network paths.
 func NewHTTPClient() *http.Client { return &http.Client{Timeout: 10 * time.Minute} }
 
-// DefaultDir is the user cache directory for the OSV archives.
-func DefaultDir() string {
-	d, err := os.UserCacheDir()
-	if err != nil {
-		d = os.TempDir()
-	}
-	return filepath.Join(d, "attackscout-agent")
-}
-
 // Offline matches against archives downloaded earlier by Update. It never
 // downloads anything.
 type Offline struct {
 	Dir string
+	// Err is why the database must not be read (see CheckDir): every ecosystem
+	// is then "not checked".
+	Err error
 	Now time.Time // to tell the age of the database; zero means now
 }
 
@@ -182,6 +185,10 @@ func (o Offline) Match(ctx context.Context, comps []inventory.Component) Result 
 	}
 	sort.Strings(ecos)
 	for _, eco := range ecos {
+		if o.Err != nil {
+			r.failed(GapRefused, eco, comps, groups[eco], o.Err)
+			continue
+		}
 		if _, err := os.Stat(ArchivePath(o.Dir, eco)); err != nil {
 			r.failed(GapNoDatabase, eco, comps, groups[eco], errNoDatabase)
 			continue
@@ -303,21 +310,22 @@ func matchLibrary(ctx context.Context, x index, comps []inventory.Component, idx
 	}); err != nil {
 		return err
 	}
+	if len(records) < len(ids) {
+		return errDamaged
+	}
 	for _, i := range idx {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		c := comps[i]
 		p := c.Pkg()
-		if isLocal(p) {
+		if isLocal(p) || versionless(c) {
 			continue
 		}
 		var candidates []*osvpb.Vulnerability
 		for _, k := range libraryKeys(c) {
 			for _, w := range rows[k] {
-				if v := records[w.id]; v != nil {
-					candidates = append(candidates, v)
-				}
+				candidates = append(candidates, records[w.id])
 			}
 		}
 		for _, v := range osvlocal.VulnerabilitiesAffectingPackage(candidates, p) {
@@ -362,7 +370,7 @@ func sortByID(vs []Vuln) {
 func byEcosystem(comps []inventory.Component) map[string][]int {
 	out := map[string][]int{}
 	for i, c := range comps {
-		if c.Ecosystem != "" && c.Package != "" && c.Version != "" {
+		if c.Ecosystem != "" && c.Package != "" {
 			out[c.Ecosystem] = append(out[c.Ecosystem], i)
 		}
 	}
@@ -375,6 +383,9 @@ func runLibrary(ctx context.Context, e enricher.Enricher, comps []inventory.Comp
 	inv := &scalibrinv.Inventory{}
 	where := map[*extractor.Package][]int{}
 	for _, i := range idx {
+		if versionless(comps[i]) {
+			continue
+		}
 		p := comps[i].Pkg()
 		if _, ok := where[p]; !ok {
 			inv.Packages = append(inv.Packages, p)

@@ -1,17 +1,21 @@
 package inventory
 
 import (
-	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
+	"time"
 
 	cpb "github.com/google/osv-scalibr/binary/proto/config_go_proto"
+	"github.com/google/osv-scalibr/extractor"
 	"github.com/google/osv-scalibr/extractor/filesystem"
 	"github.com/google/osv-scalibr/extractor/filesystem/os/apk"
 	"github.com/google/osv-scalibr/extractor/filesystem/os/dpkg"
 	"github.com/google/osv-scalibr/extractor/filesystem/os/rpm"
-	scalibrfs "github.com/google/osv-scalibr/fs"
+
+	"github.com/attackscout/attackscout-agent/internal/disk"
 )
 
 // KindSystemPackage is a package of the operating system (dpkg, rpm, apk).
@@ -21,51 +25,96 @@ const KindSystemPackage = "system-package"
 const KindWebServer = "web-server"
 
 // systemDBs are the package databases read under the system root, with the
-// extractor that parses them. Nothing is executed: the files are read.
+// extractor that parses them and, for the text ones, what the last package
+// must say. Nothing is executed: the files are read.
 var systemDBs = []struct {
 	path string
+	last *regexp.Regexp
 	new  func(*cpb.PluginConfig) (filesystem.Extractor, error)
 }{
-	{"var/lib/dpkg/status", dpkg.New},
-	{"lib/apk/db/installed", apk.New},
-	{"var/lib/rpm/rpmdb.sqlite", rpm.New},
-	{"var/lib/rpm/Packages.db", rpm.New},
-	{"var/lib/rpm/Packages", rpm.New},
-	{"usr/lib/sysimage/rpm/rpmdb.sqlite", rpm.New},
+	{"var/lib/dpkg/status", regexp.MustCompile(`(?m)^(Version:|Status: .* (not-installed|config-files)$)`), dpkg.New},
+	{"lib/apk/db/installed", regexp.MustCompile(`(?m)^V:`), apk.New},
+	{"var/lib/rpm/rpmdb.sqlite", nil, rpm.New},
+	{"var/lib/rpm/Packages.db", nil, rpm.New},
+	{"var/lib/rpm/Packages", nil, rpm.New},
+	{"usr/lib/sysimage/rpm/rpmdb.sqlite", nil, rpm.New},
+}
+
+// systemTime is the time left to read one package database.
+const systemTime = 5 * time.Minute
+
+// cutDB tells whether a text database misses its end: dpkg and apk write an
+// empty line after each package.
+func cutDB(f *os.File, size int64, last *regexp.Regexp) error {
+	tail, err := disk.Tail(f, size)
+	if err != nil || len(tail) == 0 {
+		return err
+	}
+	if err := disk.Cut(tail); err != nil {
+		return err
+	}
+	stanzas := strings.Split(strings.TrimRight(string(tail), "\n"), "\n\n")
+	seen := len(stanzas) > 1 || int64(len(tail)) == size // the last one, from its start
+	if seen && !last.MatchString(stanzas[len(stanzas)-1]) {
+		return errors.New("the last package is not complete")
+	}
+	return nil
 }
 
 // SystemPackages reads the dpkg, apk and rpm databases under sysroot ("/"
 // on a server). The OSV ecosystem and the release come from etc/os-release; a
-// distribution that is not covered leaves the ecosystem empty.
-func SystemPackages(sysroot string) ([]Component, error) {
+// distribution that is not covered leaves the ecosystem empty. complete is
+// false when a database is there and was not read to its end: log says why.
+func SystemPackages(sysroot string, log *disk.Log) (out []Component, complete bool) {
 	if sysroot == "" {
-		return nil, nil
+		return nil, true
 	}
-	sfs := scalibrfs.DirFS(sysroot)
-	rel := ReadOSRelease(sysroot)
+	sfs, err := disk.OpenFS(sysroot, 0)
+	if err != nil {
+		log.Add(disk.Why(sysroot, err))
+		return nil, false
+	}
+	defer func() { _ = sfs.Close() }()
+	rel := readOSRelease(sysroot, log)
 	eco, release := rel.Ecosystem()
 	pro := ubuntuPro(sysroot)
-	var out []Component
+	complete = true
 	for _, db := range systemDBs {
 		full := filepath.Join(sysroot, filepath.FromSlash(db.path))
-		info, err := os.Stat(full)
-		if err != nil || !info.Mode().IsRegular() {
+		f, info, err := disk.Open(full)
+		if disk.IsAbsent(err) {
 			continue
+		}
+		bad := func(u disk.Unread) {
+			complete = false
+			log.Add(u)
+		}
+		if err != nil {
+			bad(disk.Why(full, err))
+			continue
+		}
+		if db.last != nil {
+			if err := cutDB(f, info.Size(), db.last); err != nil {
+				bad(disk.Unread{Path: full, Code: disk.Damaged, Detail: err.Error()})
+			}
 		}
 		e, err := db.new(&cpb.PluginConfig{})
-		if err != nil {
-			return out, err
+		var pkgs []*extractor.Package
+		var said []string
+		if err == nil {
+			pkgs, said, err = extract(e, &filesystem.ScanInput{FS: sfs, Path: db.path, Root: sysroot, Info: info, Reader: f}, systemTime)
 		}
-		f, err := os.Open(full)
-		if err != nil {
-			continue
-		}
-		inv, err := e.Extract(context.Background(), &filesystem.ScanInput{FS: sfs, Path: db.path, Root: sysroot, Info: info, Reader: f})
 		_ = f.Close()
 		if err != nil {
-			return out, err
+			bad(disk.Unread{Path: full, Code: disk.Damaged, Detail: firstLine(err.Error())})
 		}
-		for _, p := range inv.Packages {
+		for _, s := range said {
+			// a package without a version; etc/os-release was read above
+			if !strings.HasPrefix(s, "osrelease.") {
+				bad(disk.Unread{Path: full, Code: disk.Damaged, Detail: firstLine(s)})
+			}
+		}
+		for _, p := range pkgs {
 			// gpg-pubkey entries are the keys of the rpm repositories
 			if p.Version == "" || p.Name == "gpg-pubkey" {
 				continue
@@ -77,7 +126,7 @@ func SystemPackages(sysroot string) ([]Component, error) {
 				TrackedVersion: version, SourcePackage: source, SourceVersion: sourceVersion, Foreign: foreign(eco, p.Metadata), Unsure: unsure(eco, p.Metadata), Pro: pro})
 		}
 	}
-	return out, nil
+	return out, complete
 }
 
 // ubuntuPro tells whether the Ubuntu Pro (ESM) repositories are enabled: the

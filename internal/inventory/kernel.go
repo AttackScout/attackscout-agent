@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/attackscout/attackscout-agent/internal/disk"
 )
 
 // reKernelImage recognizes the packages that hold a kernel to start, without
@@ -19,7 +21,7 @@ func RunningKernel(sysroot string) string {
 	if sysroot == "" {
 		return ""
 	}
-	data, err := readSmall(filepath.Join(sysroot, "proc", "sys", "kernel", "osrelease"))
+	data, err := disk.ReadSmall(filepath.Join(sysroot, "proc", "sys", "kernel", "osrelease"))
 	if err != nil {
 		return ""
 	}

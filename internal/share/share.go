@@ -183,11 +183,12 @@ type Choice struct {
 // Store reads and writes the choice. Dir is the configuration directory.
 type Store struct{ Dir string }
 
-// DefaultStore uses the user configuration directory.
+// DefaultStore uses the user configuration directory. Without one, there is
+// no saved choice: in the temporary directory, any account could write "on".
 func DefaultStore() Store {
 	d, err := os.UserConfigDir()
 	if err != nil || d == "" {
-		d = os.TempDir()
+		return Store{}
 	}
 	return Store{Dir: filepath.Join(d, "attackscout-agent")}
 }
@@ -196,6 +197,9 @@ func (s Store) path() string { return filepath.Join(s.Dir, "share.json") }
 
 // Load returns the saved choice; ok is false when there is none.
 func (s Store) Load() (Choice, bool) {
+	if s.Dir == "" {
+		return Choice{}, false
+	}
 	data, err := os.ReadFile(s.path())
 	if err != nil {
 		return Choice{}, false
@@ -209,6 +213,9 @@ func (s Store) Load() (Choice, bool) {
 
 // Save writes the choice (mode 0600).
 func (s Store) Save(c Choice) error {
+	if s.Dir == "" {
+		return errors.New("no configuration directory (HOME is not set): the choice cannot be saved")
+	}
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return err
 	}

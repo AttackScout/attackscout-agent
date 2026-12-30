@@ -58,6 +58,9 @@ func Markdown(w io.Writer, r scan.Report, version, lang string, auditLink bool) 
 	c := Counts(r.Findings)
 	fmt.Fprintf(&b, "### %s\n\n", t("report.md.title"))
 	fmt.Fprintf(&b, "%s\n", t("report.summary", c["critical"], c["high"], c["medium"], c["low"], c["info"]))
+	if line, ok := coverage(r); ok {
+		fmt.Fprintf(&b, "\n%s\n", line.Render(lang))
+	}
 	if r.Exploited > 0 {
 		fmt.Fprintf(&b, "\n> **%s**\n", t("report.kev.count", r.Exploited))
 	}
@@ -104,6 +107,12 @@ func Markdown(w io.Writer, r scan.Report, version, lang string, auditLink bool) 
 		fmt.Fprintf(&b, "\n**%s**\n\n", t("report.gaps"))
 		for _, g := range r.Gaps {
 			fmt.Fprintf(&b, "- %s\n", MDCell(GapMessage(g).Render(lang)))
+		}
+	}
+	if len(r.Missing) > 0 {
+		fmt.Fprintf(&b, "\n**%s**\n\n", t("report.unread", len(r.Missing)))
+		for _, l := range firstUnread(r.Missing, lang) {
+			fmt.Fprintf(&b, "- %s\n", mdCode(l))
 		}
 	}
 	if !r.KEVLoaded {

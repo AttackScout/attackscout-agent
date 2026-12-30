@@ -18,16 +18,18 @@ const diffUsage = "usage: attackscout-agent diff OLD.json NEW.json [--format tex
 var diffText = map[string]map[string]string{
 	"en": {"head": "AttackScout agent %s: %s -> %s", "counts": "%d new, %d fixed, %d unchanged",
 		"new": "New", "fixed": "Fixed", "unchanged": "Unchanged", "none": "No change in the findings.",
-		"found": "found: %s", "fix": "fix: %s", "upgrade": "Upgrade %s to %s or later",
+		"unverified": "Not verified: gone from the new report, which could not read or check everything",
+		"found":      "found: %s", "fix": "fix: %s", "upgrade": "Upgrade %s to %s or later",
 		"monitor":  "Follow this domain from the outside for free: create an account and add it, you get an alert when what the Internet sees changes:",
 		"md.state": "State", "md.sev": "Severity", "md.finding": "Finding", "md.where": "Where",
-		"md.new": "new", "md.fixed": "fixed", "md.by": "Compared by"},
+		"md.new": "new", "md.fixed": "fixed", "md.unverified": "not verified", "md.by": "Compared by"},
 	"fr": {"head": "Agent AttackScout %s : %s -> %s", "counts": "%d nouveaux, %d corrigés, %d inchangés",
 		"new": "Nouveaux", "fixed": "Corrigés", "unchanged": "Inchangés", "none": "Aucun changement dans les constats.",
-		"found": "trouvé : %s", "fix": "correctif : %s", "upgrade": "Mettre %s à jour en %s ou plus",
+		"unverified": "Non vérifiés : absents du nouveau rapport, qui n'a pas tout pu lire ou contrôler",
+		"found":      "trouvé : %s", "fix": "correctif : %s", "upgrade": "Mettre %s à jour en %s ou plus",
 		"monitor":  "Suivez aussi ce domaine depuis l'extérieur, gratuitement : créez un compte et ajoutez-le, vous êtes alerté quand ce qu'Internet en voit change :",
 		"md.state": "État", "md.sev": "Gravité", "md.finding": "Constat", "md.where": "Où",
-		"md.new": "nouveau", "md.fixed": "corrigé", "md.by": "Comparé par"},
+		"md.new": "nouveau", "md.fixed": "corrigé", "md.unverified": "non vérifié", "md.by": "Comparé par"},
 }
 
 // diffResult is the JSON output of "diff".
@@ -99,7 +101,7 @@ func runDiff(args []string, stdout, stderr io.Writer, _ env) int {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(diffResult{Tool: "attackscout-agent", Version: version(), Old: files[0], Current: files[1],
-			Counts: map[string]int{"new": len(d.New), "fixed": len(d.Fixed), "unchanged": len(d.Unchanged)}, Diff: d})
+			Counts: map[string]int{"new": len(d.New), "fixed": len(d.Fixed), "unverified": len(d.Unverified), "unchanged": len(d.Unchanged)}, Diff: d})
 	case "markdown":
 		writeDiffMarkdown(stdout, d, t)
 	default:
@@ -125,7 +127,7 @@ func writeDiffText(w io.Writer, d report.Diff, t map[string]string, files []stri
 	var b strings.Builder
 	fmt.Fprintf(&b, t["head"]+"\n", version(), files[0], files[1])
 	fmt.Fprintf(&b, t["counts"]+"\n", len(d.New), len(d.Fixed), len(d.Unchanged))
-	if len(d.New)+len(d.Fixed) == 0 {
+	if len(d.New)+len(d.Fixed)+len(d.Unverified) == 0 {
 		fmt.Fprintf(&b, "\n%s\n", t["none"])
 	}
 	section := func(title string, fs []report.SavedFinding, details bool) {
@@ -151,6 +153,7 @@ func writeDiffText(w io.Writer, d report.Diff, t map[string]string, files []stri
 	}
 	section(t["new"], d.New, true)
 	section(t["fixed"], d.Fixed, false)
+	section(t["unverified"], d.Unverified, false)
 	if withUnchanged {
 		section(t["unchanged"], d.Unchanged, false)
 	}
@@ -170,7 +173,7 @@ func mdCell(s string) string {
 func writeDiffMarkdown(w io.Writer, d report.Diff, t map[string]string) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "### attackscout-agent: "+t["counts"]+"\n\n", len(d.New), len(d.Fixed), len(d.Unchanged))
-	if len(d.New)+len(d.Fixed) == 0 {
+	if len(d.New)+len(d.Fixed)+len(d.Unverified) == 0 {
 		fmt.Fprintf(&b, "%s\n", t["none"])
 	} else {
 		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n|---|---|---|---|\n", t["md.state"], t["md.sev"], t["md.finding"], t["md.where"])
@@ -186,6 +189,9 @@ func writeDiffMarkdown(w io.Writer, d report.Diff, t map[string]string) {
 		}
 		for _, f := range d.Fixed {
 			row(t["md.fixed"], f)
+		}
+		for _, f := range d.Unverified {
+			row(t["md.unverified"], f)
 		}
 	}
 	fmt.Fprintf(&b, "\n<sub>%s [attackscout-agent](https://github.com/AttackScout/attackscout-agent) %s</sub>\n", t["md.by"], version())

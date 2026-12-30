@@ -29,7 +29,7 @@ func TestWindowsPaths(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(web, "backup.zip"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	fs := CheckSensitive(web)
+	fs := CheckSensitive(web, nil)
 	if len(fs) != 1 || fs[0].Path != filepath.Join(web, "backup.zip") {
 		t.Fatalf("%+v", fs)
 	}

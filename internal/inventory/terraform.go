@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/attackscout/attackscout-agent/internal/disk"
 )
 
 // Terraform inventory only: provider and core versions, never an analysis
@@ -97,11 +99,13 @@ func tfFiles(dir string) []string {
 }
 
 // Terraform lists Terraform and OpenTofu versions and providers in dir.
-func Terraform(dir string) []Component {
+func Terraform(dir string, log *disk.Log) []Component {
 	var out []Component
 	locked := map[string]bool{}
 	lock := filepath.Join(dir, ".terraform.lock.hcl")
-	if data, err := readSmall(lock); err == nil {
+	data, err := disk.ReadSmall(lock)
+	log.Err(lock, err)
+	if err == nil {
 		for _, m := range reLockProvider.FindAllStringSubmatch(string(data), -1) {
 			label, module := providerModule(m[1])
 			locked[label] = true
@@ -110,8 +114,9 @@ func Terraform(dir string) []Component {
 		}
 	}
 	for _, f := range tfFiles(dir) {
-		data, err := readSmall(f)
+		data, err := disk.ReadSmall(f)
 		if err != nil {
+			log.Err(f, err)
 			continue
 		}
 		text := string(data)
@@ -134,8 +139,11 @@ func Terraform(dir string) []Component {
 			for _, e := range entries {
 				label, module := providerModule(e.source)
 				v, ok := MinVersion(e.constraint)
-				if locked[label] || !ok {
+				if locked[label] {
 					continue
+				}
+				if !ok {
+					v = "" // no lower bound: the provider is there, its version is not known
 				}
 				out = append(out, Component{Kind: KindTerraformProvider, Name: label, Version: v,
 					Ecosystem: EcoGo, Package: module, Source: f})
@@ -155,7 +163,9 @@ func Terraform(dir string) []Component {
 		{".opentofu-version", "OpenTofu", "github.com/opentofu/opentofu"},
 	} {
 		p := filepath.Join(dir, pin.file)
-		if data, err := readSmall(p); err == nil {
+		data, err := disk.ReadSmall(p)
+		log.Err(p, err)
+		if err == nil {
 			if m := reNumVersion.FindStringSubmatch(strings.TrimSpace(string(data))); m != nil {
 				out = append(out, Component{Kind: KindTerraform, Name: pin.name, Version: pad3(m[1]),
 					Ecosystem: EcoGo, Package: pin.module, Source: p, Exact: strings.Count(m[1], ".") == 2})

@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 
+	"github.com/attackscout/attackscout-agent/internal/disk"
 	"github.com/attackscout/attackscout-agent/internal/eol"
 	"github.com/attackscout/attackscout-agent/internal/i18n"
 	"github.com/attackscout/attackscout-agent/internal/inventory"
@@ -56,6 +58,8 @@ type affectedResult struct {
 	Gaps      []vulns.Gap `json:"cve_gaps,omitempty"`
 	// Hint says what to do first when the databases cannot be downloaded.
 	Hint string `json:"hint,omitempty"`
+	// Unread lists the files and directories that could not be read.
+	Unread []string `json:"read_errors,omitempty"`
 	// Reasons say why the answer is "unknown", Sources what allows "not_affected".
 	Reasons []affectedReason `json:"reasons,omitempty"`
 	Sources []vulns.Source   `json:"sources,omitempty"`
@@ -116,16 +120,14 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 		_, _ = fmt.Fprintln(stderr, err)
 		return ExitUsage
 	}
+	warnAbsent(stderr, *root, "", "", projects, *sysroot)
 	start := e.now()
 	nginx, apache := firstDir(e.nginx), firstDir(e.apache)
 	if *root == "" {
 		*root = detectRoot(nginx, apache, e)
 	}
-	dbDir := *db
-	if dbDir == "" {
-		dbDir = vulns.DefaultDir()
-	}
-	var m matcher = vulns.Offline{Dir: dbDir, Now: e.now()}
+	dbDir, dbErr := database(*db, *online, stderr)
+	var m matcher = vulns.Offline{Dir: dbDir, Err: dbErr, Now: e.now()}
 	if *online {
 		m = onlineMatcher()
 	}
@@ -134,7 +136,7 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 		EOL: eol.Load(dbDir), KEV: vulns.LoadKEV(dbDir), SysRoot: *sysroot,
 		EPSS: func(w map[string]bool) (vulns.EPSS, bool) { return vulns.LoadEPSS(dbDir, w) }})
 	res := affectedResult{Tool: "attackscout-agent", Version: version(), ID: id, CVEMode: rep.CVEMode,
-		Unchecked: rep.Unchecked, Gaps: rep.Gaps, Matches: []affectedMatch{}}
+		Unchecked: rep.Unchecked, Gaps: rep.Gaps, Unread: report.Unread(rep.Missing, *lang), Matches: []affectedMatch{}}
 	checked, incomplete := false, len(rep.Unchecked) > 0
 	for _, g := range rep.Gaps {
 		// a package from elsewhere is listed, but does not hide the answer for the others
@@ -163,12 +165,12 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 		if err != nil {
 			j.Reasons = append(j.Reasons, vulns.Reason{Code: vulns.ReasonFailed, Ecosystem: "OSV", Detail: err.Error()})
 		}
-		res.Sources = j.Sources
+		res.Sources, res.Reasons = notListed(j, rep, *root != "" || len(projects) > 0, id, *lang)
 		for _, r := range j.Reasons {
 			res.Reasons = append(res.Reasons, explainReason(r, id, *lang))
 		}
 		res.Status = "not_affected"
-		if len(j.Reasons) > 0 || len(j.Sources) == 0 {
+		if len(res.Reasons) > 0 || len(res.Sources) == 0 {
 			res.Status, code = "unknown", ExitUnknown
 		}
 	}
@@ -194,6 +196,63 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 	rep.Findings = kept
 	shareRun(rep, "affected", e.now().Sub(start), shareMode, false, *lang, *asJSON, stderr, e)
 	return code
+}
+
+// notListed withdraws the sources that say "not installed here" when nothing
+// proves it: no directory was read, or a file of the projects does not list
+// every package of the language. dirs: at least one directory was given or
+// found.
+func notListed(j vulns.Judgement, rep scan.Report, dirs bool, id, lang string) (sources []vulns.Source, reasons []affectedReason) {
+	concerned := map[string]vulns.Source{}
+	for _, s := range j.Sources {
+		if s.Distro != "" {
+			sources = append(sources, s)
+			continue
+		}
+		if !dirs && len(s.Installed) == 0 {
+			reasons = append(reasons, explainReason(vulns.Reason{Code: vulns.ReasonNoProject, Ecosystem: s.Ecosystem}, id, lang))
+			continue
+		}
+		concerned[s.Ecosystem] = s
+	}
+	for _, g := range rep.Gaps {
+		if g.Code != vulns.GapPartialList {
+			continue
+		}
+		s, named := concerned[g.Ecosystem]
+		if !named && !slices.Contains(j.Blind, g.Ecosystem) {
+			continue // the CVE does not concern this language
+		}
+		var paths, lines []string
+		for _, u := range g.Missing {
+			if u.Code == disk.DirectOnly && lists(rep.Items, u.Path, s.Installed) {
+				continue // the package is named there, with its version
+			}
+			paths = append(paths, u.Path)
+			lines = append(lines, u.Message().Render(lang))
+		}
+		if len(paths) == 0 {
+			continue
+		}
+		r := explainReason(vulns.Reason{Code: vulns.ReasonPartialList, Ecosystem: g.Ecosystem, Packages: paths}, id, lang)
+		r.Message += ": " + short(lines)
+		reasons = append(reasons, r)
+		delete(concerned, g.Ecosystem)
+	}
+	for _, s := range j.Sources {
+		if _, ok := concerned[s.Ecosystem]; ok && s.Distro == "" {
+			sources = append(sources, s)
+		}
+	}
+	return sources, reasons
+}
+
+// lists tells whether one of the installed packages ("lodash 4.17.21") comes
+// from the file.
+func lists(items []scan.Item, file string, installed []string) bool {
+	return slices.ContainsFunc(items, func(it scan.Item) bool {
+		return it.Source == file && slices.Contains(installed, it.Name+" "+it.Version)
+	})
 }
 
 // needsDownload tells whether "db update" or --online would complete the answer.
@@ -309,6 +368,10 @@ func writeAffected(w io.Writer, r affectedResult, lang string) {
 		switch g.Code {
 		case vulns.GapNoKernel, vulns.GapKernel, vulns.GapRestart:
 			continue // said above when the CVE is one of the kernel
+		case vulns.GapPartialList:
+			if r.Status != "unknown" || len(r.Reasons) > 0 {
+				continue // said above when the CVE concerns this language
+			}
 		case vulns.GapFixedOnly, vulns.GapModules, vulns.GapOrigin:
 			if len(r.Reasons) > 0 {
 				continue

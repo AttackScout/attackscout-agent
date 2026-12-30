@@ -23,7 +23,13 @@ func GapMessage(g vulns.Gap) i18n.Msg {
 		names += "..."
 	}
 	switch g.Code {
-	case vulns.GapDatabase, vulns.GapLookup:
+	case vulns.GapUnread, vulns.GapPartialList:
+		lines := unreadLines(g.Missing, maxListed)
+		if name == "" {
+			return i18n.M(key, g.Packages, lines)
+		}
+		return i18n.M(key, name, g.Packages, lines)
+	case vulns.GapDatabase, vulns.GapLookup, vulns.GapRefused:
 		return i18n.M(key, name, g.Packages, g.Detail)
 	case vulns.GapForeign, vulns.GapVersion, vulns.GapModules, vulns.GapOrigin:
 		return i18n.M(key, name, g.Packages, names)

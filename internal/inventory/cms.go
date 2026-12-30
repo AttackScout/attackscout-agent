@@ -1,12 +1,15 @@
 package inventory
 
 import (
-	"bufio"
 	"encoding/xml"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/attackscout/attackscout-agent/internal/disk"
 )
 
 type cmsProbe struct {
@@ -24,8 +27,8 @@ var cmsProbes = []cmsProbe{
 }
 
 // CMS detects WordPress, Drupal, Joomla and PrestaShop with their plugins,
-// modules, extensions and themes.
-func CMS(root string) []Component {
+// modules, extensions and themes. What could not be read goes to log.
+func CMS(root string, log *disk.Log) []Component {
 	var out []Component
 	found := map[string]bool{}
 	for _, p := range cmsProbes {
@@ -33,8 +36,9 @@ func CMS(root string) []Component {
 			continue
 		}
 		path := filepath.Join(root, filepath.FromSlash(p.file))
-		data, err := readSmall(path)
+		data, err := disk.ReadSmall(path)
 		if err != nil {
+			log.Err(path, err)
 			continue
 		}
 		m := p.re.FindSubmatch(data)
@@ -49,13 +53,13 @@ func CMS(root string) []Component {
 		out = append(out, c)
 	}
 	if found["wordpress"] {
-		out = append(out, wordpressExtras(root)...)
+		out = append(out, wordpressExtras(root, log)...)
 	}
 	if found["drupal"] {
-		out = append(out, drupalExtras(root)...)
+		out = append(out, drupalExtras(root, log)...)
 	}
 	if found["joomla"] {
-		out = append(out, joomlaExtras(root)...)
+		out = append(out, joomlaExtras(root, log)...)
 	}
 	return out
 }
@@ -63,15 +67,19 @@ func CMS(root string) []Component {
 var reHeader = regexp.MustCompile(`(?im)^[\s*#@/]*(Plugin Name|Theme Name|Version):\s*(.+?)\s*$`)
 
 // header reads "Name: value" lines in the first 8 KB of a file.
-func header(path string) map[string]string {
+func header(path string, log *disk.Log) map[string]string {
 	out := map[string]string{}
-	fh, err := os.Open(path)
+	fh, _, err := disk.Open(path)
 	if err != nil {
+		log.Err(path, err)
 		return out
 	}
 	defer func() { _ = fh.Close() }()
 	buf := make([]byte, 8192)
-	n, _ := bufio.NewReader(fh).Read(buf)
+	n, err := io.ReadFull(fh, buf)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		log.Err(path, err)
+	}
 	for _, m := range reHeader.FindAllSubmatch(buf[:n], -1) {
 		k := strings.ToLower(string(m[1]))
 		if _, ok := out[k]; !ok {
@@ -81,19 +89,26 @@ func header(path string) map[string]string {
 	return out
 }
 
-func wordpressExtras(root string) []Component {
+// isDir also accepts a link to a directory: plugins are often shared so.
+func isDir(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && st.IsDir()
+}
+
+func wordpressExtras(root string, log *disk.Log) []Component {
 	var out []Component
 	plugins := filepath.Join(root, "wp-content", "plugins")
-	entries, _ := os.ReadDir(plugins)
+	entries, err := os.ReadDir(plugins)
+	log.Err(plugins, err)
 	for _, e := range entries {
 		var files []string
-		if e.IsDir() {
+		if isDir(filepath.Join(plugins, e.Name())) {
 			files, _ = filepath.Glob(filepath.Join(plugins, e.Name(), "*.php"))
 		} else if strings.HasSuffix(e.Name(), ".php") {
 			files = []string{filepath.Join(plugins, e.Name())}
 		}
 		for _, f := range files {
-			h := header(f)
+			h := header(f, log)
 			if h["plugin name"] == "" {
 				continue
 			}
@@ -102,11 +117,15 @@ func wordpressExtras(root string) []Component {
 		}
 	}
 	themes := filepath.Join(root, "wp-content", "themes")
-	entries, _ = os.ReadDir(themes)
+	entries, err = os.ReadDir(themes)
+	log.Err(themes, err)
 	for _, e := range entries {
+		if !isDir(filepath.Join(themes, e.Name())) {
+			continue
+		}
 		f := filepath.Join(themes, e.Name(), "style.css")
-		h := header(f)
-		if e.IsDir() && h["theme name"] != "" {
+		h := header(f, log)
+		if h["theme name"] != "" {
 			out = append(out, Component{Kind: KindCMSTheme, Name: h["theme name"], Version: h["version"], Source: f, Exact: h["version"] != ""})
 		}
 	}
@@ -134,7 +153,7 @@ func drupalVersion(v string) string {
 	return rel
 }
 
-func drupalExtras(root string) []Component {
+func drupalExtras(root string, log *disk.Log) []Component {
 	var out []Component
 	for _, sub := range []struct{ dir, kind string }{
 		{"modules", KindCMSModule}, {"themes", KindCMSTheme},
@@ -144,8 +163,9 @@ func drupalExtras(root string) []Component {
 		for _, pattern := range []string{filepath.Join(base, "*", "*.info.yml"), filepath.Join(base, "contrib", "*", "*.info.yml")} {
 			files, _ := filepath.Glob(pattern)
 			for _, f := range files {
-				data, err := readSmall(f)
+				data, err := disk.ReadSmall(f)
 				if err != nil {
+					log.Err(f, err)
 					continue
 				}
 				m := reInfoVersion.FindSubmatch(data)
@@ -172,7 +192,7 @@ type joomlaManifest struct {
 	Version string `xml:"version"`
 }
 
-func joomlaExtras(root string) []Component {
+func joomlaExtras(root string, log *disk.Log) []Component {
 	var out []Component
 	patterns := []struct{ glob, kind string }{
 		{"administrator/components/*/*.xml", KindCMSExtension},
@@ -187,8 +207,9 @@ func joomlaExtras(root string) []Component {
 	for _, p := range patterns {
 		files, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(p.glob)))
 		for _, f := range files {
-			data, err := readSmall(f)
+			data, err := disk.ReadSmall(f)
 			if err != nil {
+				log.Err(f, err)
 				continue
 			}
 			var m joomlaManifest

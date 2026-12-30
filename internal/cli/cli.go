@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/attackscout/attackscout-agent/internal/disk"
 	"github.com/attackscout/attackscout-agent/internal/eol"
 	"github.com/attackscout/attackscout-agent/internal/i18n"
 	"github.com/attackscout/attackscout-agent/internal/inventory"
@@ -136,7 +137,8 @@ Scan flags:
   --min-epss P     hide CVEs whose EPSS score is below P (0 to 1); exploited ones stay
   --share on|off   share an anonymous summary of this run (default: your saved answer, else off)
   --share-preview  print on stderr the anonymous summary that would be shared, send nothing
-  --db DIR         database directory (default: user cache)
+  --db DIR         database directory (default: user cache; for root without HOME,
+                   /var/cache/attackscout-agent)
   --quiet          print nothing on stderr except errors
   --verbose        also print every file read on stderr
 
@@ -147,7 +149,8 @@ diff flags (OLD and NEW are reports of "scan --format json"):
   --lang LANG      en (default) or fr
 
 db update flags (downloads OSV archives, the CISA KEV list and endoflife.date data):
-  --db DIR         database directory (default: user cache)
+  --db DIR         database directory (default: user cache; for root without HOME,
+                   /var/cache/attackscout-agent)
   --ecosystems L   comma-separated OSV ecosystems (default: npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven
                    and the ecosystem of this system: Debian, Ubuntu, Alpine, Red Hat...)
 
@@ -167,7 +170,8 @@ Exit codes:
      could not be written
   3  affected: could not tell: no source says that this server is not affected (the
      distribution has published nothing on this CVE, the kernel is the one of the
-     host, CVE databases missing or outdated...). The answer gives the reason and
+     host, a lockfile or a directory could not be read, CVE databases missing
+     or outdated...). The answer gives the reason and
      where to look. It never means "not affected".
 
 Examples:
@@ -332,11 +336,8 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	if *root == "" {
 		*root = detectRoot(*nginx, *apache, e)
 	}
-	dbDir := *db
-	if dbDir == "" {
-		dbDir = vulns.DefaultDir()
-	}
-	var m vulns.Matcher = vulns.Offline{Dir: dbDir, Now: e.now()}
+	dbDir, dbErr := database(*db, *online, stderr)
+	var m vulns.Matcher = vulns.Offline{Dir: dbDir, Err: dbErr, Now: e.now()}
 	if *online {
 		m = onlineMatcher()
 	}
@@ -348,6 +349,7 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 		_, _ = fmt.Fprintln(stderr, "--quiet and --verbose cannot be used together")
 		return ExitUsage
 	}
+	warnAbsent(stderr, *root, *nginx, *apache, projects, *sysroot)
 	prog := newProgress(stderr, *quiet, *verbose, nil)
 	o.Progress = prog.step
 	rep := scan.Run(context.Background(), o)
@@ -397,6 +399,38 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	return ExitOK
 }
 
+// database returns the directory of the databases, "" when they must not be
+// read; the reason is written on stderr, also with --quiet.
+func database(flag string, online bool, stderr io.Writer) (string, error) {
+	dir, err := flag, error(nil)
+	if dir == "" {
+		dir, err = vulns.DefaultDir()
+	}
+	if err == nil {
+		err = vulns.CheckDir(dir, flag != "")
+	}
+	if err != nil {
+		if !online {
+			_, _ = fmt.Fprintf(stderr, "CVE database not read: %v\n", err)
+		}
+		return "", err
+	}
+	return dir, nil
+}
+
+// warnAbsent names the directories given by the user that cannot be read: the
+// report says it too, but a mistyped path deserves a line of its own.
+func warnAbsent(stderr io.Writer, root, nginx, apache string, projects []string, sysroot string) {
+	for _, d := range append([]string{root, nginx, apache, sysroot}, projects...) {
+		if d == "" {
+			continue
+		}
+		if err := disk.CheckDir(d); err != nil {
+			_, _ = fmt.Fprintln(stderr, disk.Why(d, err).Message().Render("en"))
+		}
+	}
+}
+
 // onlineMatcher is one of the two paths allowed to use the network (--online).
 func onlineMatcher() matcher {
 	return vulns.Online{BaseURL: osvAPI, Client: vulns.NewHTTPClient()}
@@ -420,9 +454,16 @@ func runDBUpdate(args []string, stdout, stderr io.Writer, e env) int {
 		}
 		return code
 	}
-	dir := *db
+	dir, err := *db, error(nil)
 	if dir == "" {
-		dir = vulns.DefaultDir()
+		dir, err = vulns.DefaultDir()
+	}
+	if err == nil {
+		err = vulns.CheckDir(dir, *db != "")
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return ExitUsage
 	}
 	var list []string
 	for _, eco := range strings.Split(*ecos, ",") {

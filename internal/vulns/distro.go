@@ -175,6 +175,11 @@ func (p distroPart) match(d distroData, r *Result) error {
 	if err != nil {
 		return err
 	}
+	for id := range ids {
+		if _, ok := meta[id]; !ok {
+			return errDamaged // a vulnerability that matches, and its record is gone
+		}
+	}
 	judged, err := p.judged(d, meta)
 	if err != nil {
 		return err

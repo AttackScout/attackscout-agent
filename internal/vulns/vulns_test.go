@@ -399,8 +399,8 @@ func TestConvert(t *testing.T) {
 }
 
 func TestDefaults(t *testing.T) {
-	if !strings.HasSuffix(DefaultDir(), "attackscout-agent") {
-		t.Error(DefaultDir())
+	if d, err := DefaultDir(); err != nil || !strings.HasSuffix(d, "attackscout-agent") {
+		t.Error(d, err)
 	}
 	if NewHTTPClient().Timeout == 0 {
 		t.Error("the network client needs a timeout")

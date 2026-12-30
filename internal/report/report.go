@@ -118,6 +118,13 @@ func TextWith(w io.Writer, r scan.Report, version, lang string, o TextOptions) e
 		}
 	}
 
+	if len(r.Missing) > 0 {
+		fmt.Fprintf(&b, "\n%s\n", t("report.unread", len(r.Missing)))
+		for _, l := range firstUnread(r.Missing, lang) {
+			fmt.Fprintf(&b, "  ! %s\n", l)
+		}
+	}
+
 	if len(r.Items) > 0 {
 		fmt.Fprintf(&b, "\n%s\n", t("report.components"))
 		hidden := 0
@@ -198,6 +205,9 @@ func TextWith(w io.Writer, r scan.Report, version, lang string, o TextOptions) e
 	}
 	c := Counts(r.Findings)
 	fmt.Fprintf(&b, "\n%s\n", t("report.summary", c["critical"], c["high"], c["medium"], c["low"], c["info"]))
+	if line, ok := coverage(r); ok {
+		fmt.Fprintf(&b, "%s\n", line.Render(lang))
+	}
 	if r.Exploited > 0 {
 		fmt.Fprintf(&b, "%s\n", t("report.kev.count", r.Exploited))
 	} else if !r.KEVLoaded {
@@ -237,6 +247,8 @@ type jsonCheck struct {
 	Name   string      `json:"name"`
 	Status scan.Status `json:"status"`
 	Note   string      `json:"note,omitempty"`
+	// Missing is the number of places that the check could not read.
+	Missing int `json:"not_read,omitempty"`
 }
 
 type jsonComponent struct {
@@ -302,12 +314,12 @@ func JSON(w io.Writer, r scan.Report, version, lang string) error {
 	out := jsonReport{Tool: "attackscout-agent", Version: version, Lang: lang, Generated: r.Generated.Format("2006-01-02T15:04:05Z"),
 		NetworkUsed: r.CVEMode == "online", CVEMode: r.CVEMode, EOLDataDate: r.EOLDate,
 		Root: r.Root, Nginx: r.Nginx, Apache: r.Apache, Summary: Counts(r.Findings), Unchecked: r.Unchecked,
-		ReadErrors: r.ReadErrors, KEVLoaded: r.KEVLoaded, Exploited: r.Exploited,
+		ReadErrors: Unread(r.Missing, lang), KEVLoaded: r.KEVLoaded, Exploited: r.Exploited,
 		EPSSLoaded: r.EPSSLoaded, EPSSDate: r.EPSSDate, Hidden: r.BaselineHidden, Filtered: r.EPSSFiltered,
 		Unfixed: r.Unfixed,
 		Checks:  []jsonCheck{}, Components: streamed, Findings: streamed}
 	for _, c := range r.Checks {
-		out.Checks = append(out.Checks, jsonCheck{ID: c.ID, Name: i18n.M("check." + c.ID).Render(lang), Status: c.Status, Note: checkNote(r, c, lang)})
+		out.Checks = append(out.Checks, jsonCheck{ID: c.ID, Name: i18n.M("check." + c.ID).Render(lang), Status: c.Status, Note: checkNote(r, c, lang), Missing: c.Missing})
 	}
 	for _, g := range r.Gaps {
 		out.Gaps = append(out.Gaps, jsonGap{Gap: g, Message: GapMessage(g).Render(lang)})

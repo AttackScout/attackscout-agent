@@ -491,11 +491,29 @@ func (g *gzFile) Close() error {
 	return errors.Join(g.w.Flush(), g.z.Close(), g.f.Close())
 }
 
+var errDamaged = errors.New("damaged index: run \"attackscout-agent db update\" again")
+
+// written tells whether the index has a file for this part.
+func (x index) written(name string) bool {
+	if name != recordsPart {
+		return x.meta.Releases[name].Rows > 0
+	}
+	for _, r := range x.meta.Releases {
+		if r.Rows > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // lines calls fn with the first field and the rest of each line of a part
 // whose first field is wanted. The slices are only valid during the call.
 func (x index) lines(name string, wanted func(first []byte) bool, fn func(first, rest []byte) error) error {
 	f, err := os.Open(filepath.Join(x.dir, partFile(name)))
 	if errors.Is(err, os.ErrNotExist) {
+		if x.written(name) {
+			return errDamaged
+		}
 		return nil // nothing was written for this part
 	}
 	if err != nil {
@@ -538,7 +556,7 @@ func (x index) lines(name string, wanted func(first []byte) bool, fn func(first,
 func readRow(p, rest []byte) (row, error) {
 	f := strings.Split(string(rest), "\t")
 	if len(f) != 5 {
-		return row{}, errors.New("damaged index: run \"attackscout-agent db update\" again")
+		return row{}, errDamaged
 	}
 	return row{pkg: string(p), id: f[0], introduced: f[1], fixed: f[2], last: f[3], note: f[4]}, nil
 }

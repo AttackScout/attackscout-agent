@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/attackscout/attackscout-agent/internal/disk"
 	"github.com/attackscout/attackscout-agent/internal/inventory"
 )
 
@@ -24,6 +25,33 @@ type Gap struct {
 	Detail     string `json:"detail,omitempty"`
 	// Kernel is the version of the kernel that runs, when it is known.
 	Kernel string `json:"running_kernel,omitempty"`
+	// Missing are the places behind GapUnread and GapPartialList.
+	Missing []disk.Unread `json:"-"`
+}
+
+// MissingGaps says which files or directories were not read, or do not list
+// every package: one gap for the ones that may hold anything, and one for each
+// language.
+func MissingGaps(us []disk.Unread) []Gap {
+	var out []Gap
+	for _, u := range us {
+		code := GapUnread
+		if u.Ecosystem != "" {
+			code = GapPartialList
+		}
+		i := slices.IndexFunc(out, func(g Gap) bool { return g.Code == code && g.Ecosystem == u.Ecosystem })
+		if i < 0 {
+			i = len(out)
+			out = append(out, Gap{Code: code, Ecosystem: u.Ecosystem})
+		}
+		g := &out[i]
+		g.Packages++
+		g.Missing = append(g.Missing, u)
+		if len(g.Names) < maxNames {
+			g.Names = append(g.Names, u.Path)
+		}
+	}
+	return out
 }
 
 // Reasons of a Gap.
@@ -46,6 +74,10 @@ const (
 	GapNoKernel   = "no_kernel_package"  // the kernel is not a package of this system
 	GapKernel     = "other_kernel"       // the kernel that runs is not an installed package
 	GapRestart    = "kernel_restart"     // the kernel that runs is older than the newest one installed
+
+	GapRefused     = "database_refused" // another account can write in the database
+	GapUnread      = "unread_files"     // files or directories of the site that could not be read
+	GapPartialList = "incomplete_list"  // files that do not list every package of a language
 )
 
 // States of a component.
@@ -60,7 +92,7 @@ func (g Gap) State() string {
 	switch g.Code {
 	case GapNoKernel, GapKernel:
 		return StateChecked // it concerns none of the packages
-	case GapFixedOnly, GapOutdated, GapEnded, GapRecords, GapModules, GapOrigin, GapIncomplete, GapRestart:
+	case GapFixedOnly, GapOutdated, GapEnded, GapRecords, GapModules, GapOrigin, GapIncomplete, GapRestart, GapUnread, GapPartialList:
 		return StatePartial
 	}
 	return StateNotChecked
@@ -100,7 +132,7 @@ func (r *Result) gap(g Gap, idx ...int) {
 // the CVE. The others concern some packages or some CVEs: Judge looks at them.
 func (g Gap) Blocks() bool {
 	switch g.Code {
-	case GapForeign, GapOrigin, GapVersion, GapModules, GapFixedOnly, GapIncomplete, GapNoKernel, GapKernel, GapRestart:
+	case GapForeign, GapOrigin, GapVersion, GapModules, GapFixedOnly, GapIncomplete, GapNoKernel, GapKernel, GapRestart, GapPartialList:
 		return false
 	}
 	return true

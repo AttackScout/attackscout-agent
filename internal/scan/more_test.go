@@ -12,7 +12,7 @@ import (
 )
 
 func TestCheckPHPInfo(t *testing.T) {
-	fs := CheckPHPInfo(filepath.Join(td, "wordpress-phpinfo"))
+	fs := CheckPHPInfo(filepath.Join(td, "wordpress-phpinfo"), nil)
 	if len(fs) != 1 || fs[0].ID != "phpinfo-exposed" || !strings.HasSuffix(filepath.ToSlash(fs[0].Path), "tools/check.php") || fs[0].Severity != Medium {
 		t.Fatalf("%+v", fs)
 	}
@@ -20,7 +20,7 @@ func TestCheckPHPInfo(t *testing.T) {
 		t.Error("messages")
 	}
 	// phpinfo.php is reported by name by the sensitive-files check, not twice
-	for _, f := range CheckPHPInfo(filepath.Join(td, "wordpress")) {
+	for _, f := range CheckPHPInfo(filepath.Join(td, "wordpress"), nil) {
 		if strings.HasSuffix(f.Path, "phpinfo.php") {
 			t.Error("reported twice")
 		}
@@ -29,11 +29,11 @@ func TestCheckPHPInfo(t *testing.T) {
 
 func TestWPConfigGroupWritable(t *testing.T) {
 	fsys := fstest.MapFS{"wp-config.php": {Mode: 0o660}, "other.php": {Mode: 0o660}}
-	fs := CheckPermsFS(fsys, "/srv")
+	fs := CheckPermsFS(fsys, "/srv", nil)
 	if len(fs) != 1 || fs[0].ID != "perm-wpconfig-group-writable" || fs[0].Severity != Low {
 		t.Fatalf("%+v", fs)
 	}
-	if fs := CheckPermsFS(fstest.MapFS{"wp-config.php": {Mode: 0o640}}, "/srv"); len(fs) != 0 {
+	if fs := CheckPermsFS(fstest.MapFS{"wp-config.php": {Mode: 0o640}}, "/srv", nil); len(fs) != 0 {
 		t.Fatalf("%+v", fs)
 	}
 }

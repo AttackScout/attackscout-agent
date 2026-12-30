@@ -91,6 +91,9 @@ func ReadEPSS(r io.Reader, wanted map[string]bool) (EPSS, error) {
 // LoadEPSS reads the scores of the wanted CVEs from the file downloaded by
 // "db update"; ok is false when the file is absent or unreadable.
 func LoadEPSS(dir string, wanted map[string]bool) (EPSS, bool) {
+	if dir == "" {
+		return EPSS{}, false
+	}
 	f, err := os.Open(EPSSPath(dir))
 	if err != nil {
 		return EPSS{}, false

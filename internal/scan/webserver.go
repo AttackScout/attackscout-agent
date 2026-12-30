@@ -3,13 +3,13 @@ package scan
 import (
 	"encoding/xml"
 	"fmt"
-	"io/fs"
-	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 
+	"github.com/attackscout/attackscout-agent/internal/disk"
 	"github.com/attackscout/attackscout-agent/internal/i18n"
 )
 
@@ -38,6 +38,7 @@ type WebConfig struct {
 	IIS       *IISConfig
 	Certs     []string // certificate files named in the configuration
 	Roots     []string // document roots named in the configuration
+	Missing   disk.Log // configuration that could not be read
 }
 
 // Text returns every nginx and Apache configuration file, joined.
@@ -59,19 +60,23 @@ var (
 func LoadWebConfig(nginxDir, apacheDir, root string) WebConfig {
 	w := WebConfig{NginxDir: nginxDir, ApacheDir: apacheDir}
 	if nginxDir != "" {
-		w.Nginx = readConfDir(nginxDir)
+		w.Nginx = readConfDir(nginxDir, &w.Missing)
 	}
 	if apacheDir != "" {
-		w.Apache = readConfDir(apacheDir)
+		w.Apache = readConfDir(apacheDir, &w.Missing)
 	}
 	if root != "" {
 		p := filepath.Join(root, ".htaccess")
-		if data, err := readSmall(p); err == nil && (apacheDir != "" || nginxDir == "") {
-			w.Apache = append(w.Apache, ConfFile{Path: p, Text: stripComments(string(data))})
+		if apacheDir != "" || nginxDir == "" {
+			data, err := disk.ReadSmall(p)
+			w.Missing.Err(p, err)
+			if err == nil {
+				w.Apache = append(w.Apache, ConfFile{Path: p, Text: stripComments(string(data))})
+			}
 		}
 		p = filepath.Join(root, "web.config")
-		if _, err := os.Stat(p); err == nil {
-			w.IIS = ParseWebConfig(p)
+		if c := ParseWebConfig(p); !disk.IsAbsent(c.Err) {
+			w.IIS = c
 		}
 	}
 	for _, f := range w.Nginx {
@@ -101,26 +106,28 @@ func resolve(base string, re *regexp.Regexp, text string) []string {
 	return out
 }
 
-func readConfDir(dir string) []ConfFile {
+func readConfDir(dir string, log *disk.Log) []ConfFile {
 	var out []ConfFile
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	// every file of these directories is read by the server
+	all := func(e disk.Entry) bool {
+		parent := path.Base(path.Dir(e.Rel))
+		return parent == "sites-enabled" || parent == "conf.d"
+	}
+	walk := disk.Walker{Root: dir, MaxDepth: maxDepth, MaxFiles: maxFiles, Report: all, Log: log}
+	_ = walk.Do(func(e disk.Entry) bool {
+		if e.Dir {
+			return !disabledDirs[e.Name]
+		}
+		if path.Ext(e.Name) != ".conf" && !all(e) {
+			return false
+		}
+		data, err := disk.ReadSmall(e.Path)
 		if err != nil {
-			return nil
+			log.Err(e.Path, err)
+			return false
 		}
-		if d.IsDir() {
-			if disabledDirs[d.Name()] {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		parent := filepath.Base(filepath.Dir(p))
-		if filepath.Ext(p) != ".conf" && parent != "sites-enabled" && parent != "conf.d" {
-			return nil
-		}
-		if data, err := readSmall(p); err == nil {
-			out = append(out, ConfFile{Path: p, Text: stripComments(string(data))})
-		}
-		return nil
+		out = append(out, ConfFile{Path: e.Path, Text: stripComments(string(data))})
+		return false
 	})
 	return out
 }
@@ -163,7 +170,7 @@ type xmlConfiguration struct {
 // ParseWebConfig reads an IIS web.config with encoding/xml.
 func ParseWebConfig(path string) *IISConfig {
 	c := &IISConfig{Path: path, Headers: map[string]string{}, Removed: map[string]bool{}}
-	data, err := readSmall(path)
+	data, err := disk.ReadSmall(path)
 	if err != nil {
 		c.Err = err
 		return c
@@ -236,10 +243,16 @@ var (
 // Apache and IIS.
 func CheckWebConfig(w WebConfig) ([]Finding, Status, i18n.Msg) {
 	if len(w.Nginx) == 0 && len(w.Apache) == 0 && w.IIS == nil {
+		if n := w.Missing.Len(); n > 0 {
+			return nil, NotChecked, i18n.M("note.unread", n)
+		}
 		return nil, NotChecked, i18n.M("note.web.none")
 	}
 	var out []Finding
-	note := i18n.Msg{}
+	note, st := i18n.Msg{}, Pass
+	if n := w.Missing.Len(); n > 0 {
+		note, st = i18n.M("note.unread", n), Partial
+	}
 	if len(w.Nginx) > 0 {
 		text := joinText(w.Nginx)
 		out = append(out, headerFindings("nginx", w.NginxDir, text, "fix.header.nginx")...)
@@ -282,6 +295,7 @@ func CheckWebConfig(w WebConfig) ([]Finding, Status, i18n.Msg) {
 	if c := w.IIS; c != nil {
 		if c.Err != nil {
 			note = i18n.M("note.web.iis-unparsed", c.Path)
+			st = Partial
 			if len(w.Nginx) == 0 && len(w.Apache) == 0 {
 				return out, NotChecked, note
 			}
@@ -301,7 +315,7 @@ func CheckWebConfig(w WebConfig) ([]Finding, Status, i18n.Msg) {
 			}
 		}
 	}
-	return out, Pass, note
+	return out, st, note
 }
 
 func optionsIndexes(opts string) bool {
@@ -340,16 +354,4 @@ func headerFindings(server, where, text, fixKey string) []Finding {
 		}
 	}
 	return out
-}
-
-// readSmall reads a regular file of at most 1 MB.
-func readSmall(path string) ([]byte, error) {
-	st, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !st.Mode().IsRegular() || st.Size() > 1<<20 {
-		return nil, fmt.Errorf("%s: not a small regular file", path)
-	}
-	return os.ReadFile(path)
 }

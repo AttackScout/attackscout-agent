@@ -6,8 +6,10 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"strings"
 	"time"
 
+	"github.com/attackscout/attackscout-agent/internal/disk"
 	"github.com/attackscout/attackscout-agent/internal/i18n"
 )
 
@@ -24,12 +26,13 @@ func CheckCerts(paths []string, now time.Time) []Finding {
 }
 
 func checkCertFile(path string, now time.Time) []Finding {
-	data, err := readSmall(path)
+	data, err := disk.ReadSmall(path)
 	if err != nil {
 		return []Finding{{ID: "cert-unreadable", Severity: Low, Path: path,
 			Title: i18n.M("cert.unreadable"), Fix: i18n.M("fix.cert-unreadable")}}
 	}
 	var certs []*x509.Certificate
+	bad := strings.Count(string(data), "-----BEGIN CERTIFICATE-----")
 	for {
 		var b *pem.Block
 		b, data = pem.Decode(data)
@@ -41,6 +44,7 @@ func checkCertFile(path string, now time.Time) []Finding {
 		}
 		if c, err := x509.ParseCertificate(b.Bytes); err == nil {
 			certs = append(certs, c)
+			bad--
 		}
 	}
 	if len(certs) == 0 {
@@ -48,6 +52,10 @@ func checkCertFile(path string, now time.Time) []Finding {
 			Title: i18n.M("cert.nopem"), Fix: i18n.M("fix.cert-nopem")}}
 	}
 	var out []Finding
+	if bad > 0 {
+		out = append(out, Finding{ID: "cert-unreadable", Severity: Low, Path: path,
+			Title: i18n.M("cert.damaged", bad), Fix: i18n.M("fix.cert-nopem")})
+	}
 	for i, c := range certs {
 		name := c.Subject.CommonName
 		if name == "" && len(c.DNSNames) > 0 {

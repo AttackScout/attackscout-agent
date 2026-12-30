@@ -1,12 +1,11 @@
 package scan
 
 import (
-	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 
+	"github.com/attackscout/attackscout-agent/internal/disk"
 	"github.com/attackscout/attackscout-agent/internal/i18n"
 )
 
@@ -24,38 +23,35 @@ var (
 
 // CheckPHPInfo reports PHP files that call phpinfo() under any name: such a
 // page prints the configuration, paths and environment of the server. The
-// files named phpinfo.php or info.php are already reported by name.
-func CheckPHPInfo(root string) []Finding {
+// files named phpinfo.php or info.php are already reported by name. log
+// receives what could not be read, not the files left out by design.
+func CheckPHPInfo(root string, log *disk.Log, within ...string) []Finding {
 	var out []Finding
-	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || path == root {
-			return nil
+	walk := disk.Walker{Root: root, MaxDepth: phpinfoMaxDepth, Shallow: true, MaxFiles: maxFiles, Within: within, Log: log}
+	_ = walk.Do(func(e disk.Entry) bool {
+		if e.Dir {
+			return !phpinfoSkip[strings.ToLower(e.Name)] && !strings.HasPrefix(e.Name, ".")
 		}
-		rel, _ := filepath.Rel(root, path)
-		rel = filepath.ToSlash(rel)
-		if d.IsDir() {
-			if phpinfoSkip[strings.ToLower(d.Name())] || strings.HasPrefix(d.Name(), ".") || strings.Count(rel, "/") >= phpinfoMaxDepth {
-				return fs.SkipDir
-			}
-			return nil
+		if !strings.EqualFold(filepath.Ext(e.Name), ".php") {
+			return false
 		}
-		if !strings.EqualFold(filepath.Ext(path), ".php") {
-			return nil
+		if r := classify(e.Name, false, false); r != nil && r.id == rulePHPInfo.id {
+			return false
 		}
-		if r := classify(d.Name(), false, false); r != nil && r.id == rulePHPInfo.id {
-			return nil
+		info, err := e.Info()
+		if err == nil && info.Mode().IsRegular() && info.Size() > phpinfoMaxSize {
+			return false
 		}
-		info, err := d.Info()
-		if err != nil || !info.Mode().IsRegular() || info.Size() > phpinfoMaxSize {
-			return nil
+		data, err := disk.ReadFile(e.Path, phpinfoMaxSize)
+		if err != nil {
+			log.Err(e.Path, err)
+			return false
 		}
-		data, err := os.ReadFile(path)
-		if err != nil || !rePHPInfoCall.Match(stripPHPCommentsBytes(data)) {
-			return nil
+		if rePHPInfoCall.Match(stripPHPCommentsBytes(data)) {
+			out = append(out, Finding{ID: "phpinfo-exposed", Severity: Medium, Path: e.Path, Certainty: "high",
+				Title: i18n.M("phpinfo.found", e.Rel), Fix: i18n.M("fix.sensitive-phpinfo")})
 		}
-		out = append(out, Finding{ID: "phpinfo-exposed", Severity: Medium, Path: path, Certainty: "high",
-			Title: i18n.M("phpinfo.found", rel), Fix: i18n.M("fix.sensitive-phpinfo")})
-		return nil
+		return false
 	})
 	return out
 }

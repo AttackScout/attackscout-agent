@@ -1,15 +1,14 @@
 package scan
 
 import (
-	"io/fs"
-	"path/filepath"
 	"strings"
 
+	"github.com/attackscout/attackscout-agent/internal/disk"
 	"github.com/attackscout/attackscout-agent/internal/i18n"
 )
 
 const (
-	maxDepth = 10
+	maxDepth = 64
 	maxFiles = 200000
 )
 
@@ -86,33 +85,19 @@ func classify(name string, dir, atRoot bool) *sensitiveRule {
 }
 
 // CheckSensitive reports sensitive files in the web root. It reads names
-// only: the content of a file is never opened.
-func CheckSensitive(root string) []Finding {
+// only: the content of a file is never opened. within are the other
+// directories of the same scan. log receives the directories not read.
+func CheckSensitive(root string, log *disk.Log, within ...string) []Finding {
 	var out []Finding
-	count := 0
-	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || path == root {
-			return nil
-		}
-		count++
-		if count > maxFiles {
-			return fs.SkipAll
-		}
-		rel, _ := filepath.Rel(root, path)
-		rel = filepath.ToSlash(rel)
-		depth := strings.Count(rel, "/")
-		if r := classify(d.Name(), d.IsDir(), depth == 0); r != nil {
-			out = append(out, Finding{ID: r.id, Severity: r.severity, Path: path,
-				Title: i18n.M("sensitive.found", i18n.M(r.what), rel),
+	walk := disk.Walker{Root: root, MaxDepth: maxDepth, MaxFiles: maxFiles, Within: within, Log: log}
+	_ = walk.Do(func(e disk.Entry) bool {
+		if r := classify(e.Name, e.Dir, e.Depth == 0); r != nil {
+			out = append(out, Finding{ID: r.id, Severity: r.severity, Path: e.Path,
+				Title: i18n.M("sensitive.found", i18n.M(r.what), e.Rel),
 				Fix:   i18n.M(r.fix)})
-			if d.IsDir() {
-				return fs.SkipDir
-			}
+			return false
 		}
-		if d.IsDir() && (skipDirs[d.Name()] || depth >= maxDepth) {
-			return fs.SkipDir
-		}
-		return nil
+		return !skipDirs[e.Name]
 	})
 	return out
 }

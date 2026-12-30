@@ -56,12 +56,17 @@ const (
 	ReasonOtherKernel   = GapKernel         // the one that runs is not an installed package
 	ReasonUnknownKernel = "unknown_kernel"  // nothing says which kernel runs
 	ReasonFailed        = "lookup_failed"   // the data could not be read, see Detail
+	ReasonPartialList   = GapPartialList    // files that do not list every package of the language
+	ReasonNoProject     = "no_project"      // a library, and no directory was read
 )
 
 // Judgement is the answer of Judge for a CVE that no component matches.
 type Judgement struct {
 	Sources []Source
 	Reasons []Reason
+	// Blind are the languages without data: nothing says whether the CVE
+	// concerns them.
+	Blind []string
 }
 
 // known is what the data of a distribution says of a CVE for one release.
@@ -85,7 +90,8 @@ type named struct {
 // lookup finds the records of a CVE.
 type lookup interface {
 	distro(ctx context.Context, ids []string, eco, release string) (known, error)
-	library(ctx context.Context, id string) ([]named, error)
+	// library also returns the languages without data
+	library(ctx context.Context, id string) ([]named, []string, error)
 }
 
 // errNotAsked: the source cannot be asked about a CVE.
@@ -103,10 +109,11 @@ func (o Online) Judge(ctx context.Context, id string, comps []inventory.Componen
 
 func judge(ctx context.Context, l lookup, id string, comps []inventory.Component, running string) (Judgement, error) {
 	var out Judgement
-	libs, err := l.library(ctx, id)
+	libs, blind, err := l.library(ctx, id)
 	if err != nil {
 		return out, err
 	}
+	out.Blind = blind
 	ids := []string{id}
 	if !strings.HasPrefix(id, "CVE-") {
 		// the distributions know the CVE, not the GHSA identifier
@@ -444,18 +451,19 @@ func (o Offline) distro(_ context.Context, ids []string, eco, release string) (k
 
 // library implements lookup: it reads the databases of every language that was
 // downloaded, whatever the projects use.
-func (o Offline) library(_ context.Context, id string) ([]named, error) {
-	var out []named
+func (o Offline) library(_ context.Context, id string) (out []named, blind []string, err error) {
 	for _, eco := range inventory.Ecosystems {
 		x, ok := loadIndex(o.Dir, eco)
 		if !ok {
 			if _, err := os.Stat(ArchivePath(o.Dir, eco)); err != nil {
+				blind = append(blind, eco)
 				continue
 			}
 			var clean func()
 			var err error
 			if x, clean, err = openIndex(o.Dir, eco); err != nil {
-				continue // the packages of this language are already "not checked"
+				blind = append(blind, eco) // its packages are already "not checked"
+				continue
 			}
 			defer clean()
 		}
@@ -467,10 +475,10 @@ func (o Offline) library(_ context.Context, id string) ([]named, error) {
 			return err
 		})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return out, nil
+	return out, blind, nil
 }
 
 // named keeps the packages of one language.
@@ -531,11 +539,11 @@ func (o Online) distro(ctx context.Context, ids []string, eco, release string) (
 
 // library implements lookup: the record of a CVE names the ones of the
 // languages (GHSA, PYSEC, GO).
-func (o Online) library(ctx context.Context, id string) ([]named, error) {
+func (o Online) library(ctx context.Context, id string) ([]named, []string, error) {
 	c := o.client()
 	first, err := c.records(ctx, map[string]bool{id: true}, true)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	more := map[string]bool{}
 	for _, r := range first {
@@ -547,7 +555,7 @@ func (o Online) library(ctx context.Context, id string) ([]named, error) {
 	}
 	others, err := c.records(ctx, more, true)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var out []named
 	for _, r := range append(first, others...) {
@@ -560,5 +568,5 @@ func (o Online) library(ctx context.Context, id string) ([]named, error) {
 			}
 		}
 	}
-	return out, nil
+	return out, nil, nil
 }

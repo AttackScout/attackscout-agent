@@ -119,6 +119,7 @@
     },
     "read_errors": {
       "type": "array",
+      "description": "Files and directories that could not be read, or not completely, with the reason.",
       "items": {
         "type": "string"
       }
@@ -179,7 +180,10 @@
               "incomplete_data",
               "no_kernel_package",
               "other_kernel",
-              "kernel_restart"
+              "kernel_restart",
+              "database_refused",
+              "unread_files",
+              "incomplete_list"
             ]
           },
           "ecosystem": {
@@ -306,9 +310,15 @@
           "enum": [
             "pass",
             "fail",
+            "partial",
             "not_applicable",
             "not_checked"
           ]
+        },
+        "not_read": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Number of places that this check could not read; read_errors names them."
         },
         "note": {
           "type": "string"

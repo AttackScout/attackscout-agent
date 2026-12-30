@@ -17,10 +17,9 @@ import (
 const soonDays = 90
 
 // CheckEOL looks up the end of life of runtimes, CMS and frameworks. It
-// returns the findings and how many components were looked up.
-func CheckEOL(comps []inventory.Component, t *eol.Table, now time.Time) ([]Finding, int) {
-	var out []Finding
-	n := 0
+// returns the findings, how many components were looked up, and how many
+// versions the table does not have.
+func CheckEOL(comps []inventory.Component, t *eol.Table, now time.Time) (out []Finding, n, unknown int) {
 	for i := range comps {
 		c := comps[i]
 		if c.Product == "" || c.Version == "" {
@@ -33,6 +32,7 @@ func CheckEOL(comps []inventory.Component, t *eol.Table, now time.Time) ([]Findi
 		f := base
 		switch {
 		case !st.Known:
+			unknown++
 			f.ID, f.Severity, f.Title = c.Product+"-version", Info, i18n.M("eol.unknown", c.Name, c.Version)
 			out = append(out, f)
 			continue
@@ -70,7 +70,7 @@ func CheckEOL(comps []inventory.Component, t *eol.Table, now time.Time) ([]Findi
 			out = append(out, f)
 		}
 	}
-	return out, n
+	return out, n, unknown
 }
 
 func toSeverity(s string) Severity {

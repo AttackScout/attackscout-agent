@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/attackscout/attackscout-agent/internal/disk"
 	"github.com/attackscout/attackscout-agent/internal/i18n"
 )
 
@@ -14,10 +15,10 @@ var wpSalts = []string{"AUTH_KEY", "SECURE_AUTH_KEY", "LOGGED_IN_KEY", "NONCE_KE
 var reDefine = regexp.MustCompile(`(?i)define\(\s*['"]([A-Z_]+)['"]\s*,\s*(.+?)\s*\)\s*;`)
 
 // FindWPConfig returns wp-config.php in the web root or, as WordPress
-// allows, in its parent directory.
+// allows, in its parent directory. The file may not be readable.
 func FindWPConfig(root string) string {
 	for _, p := range []string{filepath.Join(root, "wp-config.php"), filepath.Join(filepath.Dir(filepath.Clean(root)), "wp-config.php")} {
-		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+		if st, err := os.Stat(p); !disk.IsAbsent(err) && (err != nil || !st.IsDir()) {
 			return p
 		}
 	}
@@ -57,14 +58,16 @@ func isTrue(v string, ok bool) bool {
 	return s == "true" || s == "1"
 }
 
-// CheckWPConfig checks keys, salts and debug settings of wp-config.php.
-func CheckWPConfig(root string) []Finding {
+// CheckWPConfig checks keys, salts and debug settings of wp-config.php. log
+// receives the file when it cannot be read.
+func CheckWPConfig(root string, log *disk.Log) []Finding {
 	path := FindWPConfig(root)
 	if path == "" {
 		return nil
 	}
-	data, err := readSmall(path)
+	data, err := disk.ReadSmall(path)
 	if err != nil {
+		log.Err(path, err)
 		return []Finding{{ID: "wpconfig-unreadable", Severity: Info, Path: path, Title: i18n.M("wp.unreadable")}}
 	}
 	defs := parseDefines(string(data))

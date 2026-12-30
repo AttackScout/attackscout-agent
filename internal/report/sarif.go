@@ -30,7 +30,7 @@ type sarifRun struct {
 	Results     []sarifResult     `json:"results"`
 }
 
-// sarifInvocation carries what the CVE lookup could not check.
+// sarifInvocation carries what could not be read or checked.
 type sarifInvocation struct {
 	Successful    bool                `json:"executionSuccessful"`
 	Notifications []sarifNotification `json:"toolExecutionNotifications"`
@@ -197,10 +197,13 @@ func SARIF(w io.Writer, r scan.Report, version, lang string) error {
 		driver.Rules = append(driver.Rules, rules[id])
 	}
 	run := sarifRun{Tool: sarifTool{driver}, Results: results}
-	if len(r.Gaps) > 0 {
+	if len(r.Gaps)+len(r.Missing) > 0 {
 		inv := sarifInvocation{Successful: true}
 		for _, g := range r.Gaps {
 			inv.Notifications = append(inv.Notifications, sarifNotification{Level: "warning", Message: sarifText{GapMessage(g).Render(lang)}})
+		}
+		for _, l := range firstUnread(r.Missing, lang) {
+			inv.Notifications = append(inv.Notifications, sarifNotification{Level: "warning", Message: sarifText{l}})
 		}
 		run.Invocations = []sarifInvocation{inv}
 	}
