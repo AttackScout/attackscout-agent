@@ -63,6 +63,10 @@ nfpms:
     formats: [deb, rpm, apk, archlinux]
     bindir: /usr/bin
     contents:
+      # rpm removes only the directories that the package owns
+      - dst: /usr/share/doc/attackscout-agent
+        type: dir
+        packager: rpm
       - src: LICENSE
         dst: /usr/share/doc/attackscout-agent/LICENSE
       - src: NOTICE
