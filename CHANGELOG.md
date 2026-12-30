@@ -11,7 +11,7 @@ Every release has its own section: the release workflow refuses a tag without on
 
 ## [0.3.3] - 2026-12-31
 
-**Who is concerned:** everyone who relied on the answer "not affected" (exit code `0`) of `affected`, from 0.2.4 to 0.3.2. **It was wrongly given when the tool had only found nothing.** The worst case: `affected CVE-2026-157840` (Linux kernel) answered "not affected" on AlmaLinux 9, whose kernel had no fix, and in every container without a kernel package. Upgrade, run `attackscout-agent db update`, and ask again about the CVEs that matter to you.
+**Who is concerned:** everyone who relied on the answer "not affected" (exit code `0`) of `affected`, from 0.2.4 to 0.3.2. **It was wrongly given when the tool had only found nothing.** The worst case: `affected CVE-2026-157840` (Linux kernel) answered "not affected" on AlmaLinux 9, whose kernel had no fix, and in the containers without a kernel package (Debian, Ubuntu, AlmaLinux, Alpine). Upgrade, run `attackscout-agent db update`, and ask again about the CVEs that matter to you.
 
 ### Fixed
 
