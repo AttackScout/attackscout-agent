@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -88,4 +89,33 @@ func changelogVersion(t *testing.T, changelog string) string {
 	}
 	t.Fatal("no version in CHANGELOG.md")
 	return ""
+}
+
+// TestBuildVersions: what is published is built with one version of Go, the one
+// of .go-version, and the image stands on one release of Alpine. 0.3.2 was
+// built with a Go nine corrections behind, on an Alpine that had reached its end
+// of life.
+func TestBuildVersions(t *testing.T) {
+	read := func(p string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.FromSlash(p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	version := strings.TrimSpace(read(".go-version"))
+	docker := read("Dockerfile")
+	if !strings.Contains(docker, "ARG GO_VERSION="+version+"\n") {
+		t.Errorf("the Dockerfile does not use Go %s", version)
+	}
+	images := regexp.MustCompile(`alpine:?(\d+\.\d+)`).FindAllStringSubmatch(docker, -1)
+	if len(images) != 2 || images[0][1] != images[1][1] {
+		t.Errorf("two releases of Alpine, or none: %q", images)
+	}
+	for _, p := range []string{".github/workflows/release.yml", ".github/workflows/pypi.yml"} {
+		if s := read(p); !strings.Contains(s, "go-version-file: .go-version") || strings.Contains(s, "go-version-file: go.mod") {
+			t.Errorf("%s does not build with the version of .go-version", p)
+		}
+	}
 }

@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   go-versions:
-    # The README says "Go 1.26+": compile and vet with the minimum version
+    # The README says "Go 1.26.12+": compile and vet with the minimum version
     # (go.mod) and with the latest one, as `go install` does for a user.
     runs-on: ubuntu-latest
     strategy:
@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: .go-version
       - name: go vet
         run: go vet ./...
       - name: gofmt
@@ -58,13 +58,29 @@ jobs:
             GOOS=darwin GOARCH=$arch go test -c -o /dev/null ./internal/scan/
             GOOS=darwin GOARCH=$arch go build -o /dev/null .
           done
-      - name: coverage (Linux, 90% minimum)
+      - name: coverage (Linux, 90% minimum, and at least the figure of the README)
         if: matrix.os == 'ubuntu-latest'
         run: |
           go test -coverpkg=./internal/... -coverprofile=coverage.out ./...
           total=$(go tool cover -func=coverage.out | awk '/^total:/ {print substr($3, 1, length($3)-1)}')
           echo "coverage: ${total}%"
-          awk -v t="$total" 'BEGIN { exit (t >= 90) ? 0 : 1 }'
+          shown=$(grep -oE 'badge/coverage-[0-9]+%25' README.md | grep -oE '[0-9]+%' | tr -d '%')
+          awk -v t="$total" -v s="$shown" 'BEGIN { exit (t >= 90 && s > 0 && t >= s) ? 0 : 1 }'
+
+  vulnerabilities:
+    # The binary, built as a release is: Go and the modules without a known
+    # vulnerability that the code reaches.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: .go-version
+      - name: govulncheck
+        run: |
+          CGO_ENABLED=0 go build -trimpath -o "${RUNNER_TEMP}/attackscout-agent" .
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          "$(go env GOPATH)/bin/govulncheck" -mode=binary "${RUNNER_TEMP}/attackscout-agent"
 
   changelog:
     # Keep a Changelog format, and the version being released (the one in the
