@@ -49,6 +49,8 @@ func Counts(fs []scan.Finding) map[string]int {
 
 func cveLabel(it scan.Item, lang string) string {
 	switch {
+	case it.CVE == vulns.StateNotChecked && it.Ecosystem == "":
+		return i18n.M("report.cve.nodata").Render(lang)
 	case it.CVE == vulns.StateNotChecked:
 		return i18n.M("report.cve.notchecked").Render(lang)
 	case len(it.Vulns) == 0 && it.CVE == vulns.StatePartial:

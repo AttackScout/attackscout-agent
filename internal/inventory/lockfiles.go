@@ -529,7 +529,7 @@ func fromRegistry(pkgs []*extractor.Package, data []byte) map[string]bool {
 
 // withoutTools drops the development packages. The themes of WordPress come with
 // the lockfile of the tools that built them, a hundred packages that no site
-// has: a new WordPress had 70 false alarms.
+// has: a new WordPress had 66 false alarms.
 func withoutTools(pkgs []*extractor.Package, data []byte) []*extractor.Package {
 	var lock struct {
 		Packages map[string]struct {

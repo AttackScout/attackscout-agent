@@ -260,6 +260,7 @@ var catalog = map[string][2]string{
 	"report.more-deps":       {"... and %d more dependencies (see --json)", "... et %d autres dépendances (voir --json)"},
 	"report.cve.ok":          {"no known CVE", "aucune CVE connue"},
 	"report.cve.partial":     {"no CVE found in incomplete data", "aucune CVE trouvée, données incomplètes"},
+	"report.cve.nodata":      {"CVEs not checked: no data on it", "CVE non vérifiées : pas de données sur lui"},
 	"report.cve.notchecked":  {"CVEs: run \"attackscout-agent db update\"", "CVE : lancez « attackscout-agent db update »"},
 	"report.found":           {"found in %s (%s)", "trouvé dans %s (%s)"},
 	"report.found.nopath":    {"found: %s", "trouvé : %s"},

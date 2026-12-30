@@ -39,7 +39,8 @@ Every release has its own section: the release workflow refuses a tag without on
 - A link of the web root to another place made the checks of exposed files `partial`, then `pass` once that place was named with `--project`, although it was never searched. It stays `partial`: use `--root` for it.
 - With several sites in the nginx or Apache configuration, the checks of exposed files, permissions and `wp-config.php` cover the first one: they are now `partial`, and the report names the others.
 - A file name, or the name of a plugin, could erase lines of the report in a terminal, add a false one, or become a link in the Markdown report.
-- A new WordPress had 70 false alarms: the tools that built its default themes, listed in their `package-lock.json` and never installed.
+- A new WordPress 7.2 had 66 false alarms: the tools that built its default themes, listed in their `package-lock.json` and never installed.
+- Next to WordPress and the other components that OSV does not track, the text report said "run db update", also right after it. It says that there is no data.
 - What could not be read was only in the JSON report. It is now in the text, Markdown and SARIF reports too.
 - A directory given with `--root` or `--project` that is a link (`/var/www/site` to `releases/42`) was not entered at all, and every check passed.
 - npm: a package written without `resolved` in `package-lock.json` (packages bundled inside another one, or npm set to leave it out) was taken for a part of the project, and its CVEs were never reported.
