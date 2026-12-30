@@ -9,9 +9,22 @@ Every release has its own section: the release workflow refuses a tag without on
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-31
+
 ### Fixed
 
 - Ubuntu 24.04, up to date: `apt` and `libapt-pkg` were announced as packages from another source and not checked, because their maintainer has a Debian address.
+- In a minimal system without root certificates (`debian:12-slim`, `ubuntu:24.04`...), `db update` failed and `affected` answered "unknown" without saying why. Both now say what to install, with the command of the distribution. When the certificates are installed and a proxy replaces the ones of the servers, `db update` says so. The exit codes do not change.
+- `db update`: the 10-minute limit applied to the download of a whole archive, too short for the 1 GB of Ubuntu below about 14 Mbit/s. It now applies to each part of 16 MB.
+
+### Changed
+
+- `db update` takes about 50 seconds instead of 1 min 53 in a new Ubuntu 24.04 container, and 19 seconds instead of 41 on Debian 12 (measured on 30 December 2026 on one fast line; a line slower than about 100 Mbit/s gains less). The archives larger than 32 MB are downloaded through four connections to the same server, then checked against their checksum, and an archive is indexed while the next one is downloaded. The data and the results are the same.
+
+### Added
+
+- `affected --json`: the field `hint`, when the answer is `unknown` because the databases cannot be downloaded.
+- README: an example with CVE-2026-136270 (glibc).
 
 ## [0.3.2] - 2026-12-30
 
@@ -166,7 +179,8 @@ Every release has its own section: the release workflow refuses a tag without on
 
 - First release: end of life, CVEs (OSV) in lockfiles, sensitive files, permissions, web server headers, `wp-config.php` and certificates. Read only, no network by default.
 
-[Unreleased]: https://github.com/AttackScout/attackscout-agent/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/AttackScout/attackscout-agent/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/AttackScout/attackscout-agent/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/AttackScout/attackscout-agent/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/AttackScout/attackscout-agent/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/AttackScout/attackscout-agent/compare/v0.2.6...v0.3.0

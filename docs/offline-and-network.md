@@ -6,8 +6,12 @@
 
 | Command | Contacts | Sends |
 |---|---|---|
-| `attackscout-agent db update` | `osv-vulnerabilities.storage.googleapis.com`, `www.cisa.gov`, `epss.empiricalsecurity.com`, `endoflife.date` | Nothing about your server: it downloads the public OSV archives (`all.zip`) of each ecosystem, the CISA Known Exploited Vulnerabilities list, the FIRST EPSS scores and the endoflife.date data of each product into the user cache directory. An OSV archive whose checksum has not changed is not downloaded again |
+| `attackscout-agent db update` | `osv-vulnerabilities.storage.googleapis.com`, `www.cisa.gov`, `epss.empiricalsecurity.com`, `endoflife.date` | Nothing about your server: it downloads the public OSV archives (`all.zip`) of each ecosystem, the CISA Known Exploited Vulnerabilities list, the FIRST EPSS scores and the endoflife.date data of each product into the user cache directory. An OSV archive whose checksum has not changed is not downloaded again; one larger than 32 MB is downloaded through four connections to the same server, then checked against its checksum |
 | `attackscout-agent scan --online` | `api.osv.dev` | The name, version and ecosystem of each package, then the identifiers of matching vulnerabilities. No path, file name, host name or domain name. Local npm packages (`file:` links) are not sent |
+
+### In a minimal system or container
+
+The downloads use HTTPS and need the root certificates of the system. Minimal images (`debian:12-slim`, `ubuntu:24.04`...) do not have them: `db update` then fails with "certificate signed by unknown authority", and says what to install for your distribution. On Debian and Ubuntu: `apt-get update && apt-get install -y ca-certificates`. A PEM file named in `SSL_CERT_FILE` works too. The exit codes are the usual ones (`1` for `db update`, `3` for `affected`).
 
 ## Anonymous statistics (only with your consent)
 

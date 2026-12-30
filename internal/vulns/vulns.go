@@ -9,13 +9,10 @@ package vulns
 import (
 	"archive/zip"
 	"context"
-	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash/crc32"
-	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -394,82 +391,71 @@ func runLibrary(ctx context.Context, e enricher.Enricher, comps []inventory.Comp
 
 // Update downloads the OSV archive of each ecosystem into dir and indexes it.
 // It is called by "db update" only. The archive is checked before it replaces
-// the previous one.
+// the previous one. An archive is indexed while the next one is downloaded.
 func Update(ctx context.Context, dir, remote string, c *http.Client, ecosystems []string) map[string]error {
 	out := map[string]error{}
+	now := time.Now().UTC()
+	jobs := make(chan string, len(ecosystems))
+	indexes := make(chan map[string]error)
+	go func() {
+		done := map[string]error{}
+		for eco := range jobs {
+			done[eco] = indexUpdate(dir, eco, now)
+		}
+		indexes <- done
+	}()
 	for _, eco := range ecosystems {
-		out[eco] = update(ctx, dir, remote, c, eco)
+		if _, ok := out[eco]; ok {
+			continue // asked twice
+		}
+		changed, err := fetch(ctx, dir, remote, c, eco, now)
+		out[eco] = err
+		if changed {
+			jobs <- eco
+		}
 	}
+	close(jobs)
+	maps.Copy(out, <-indexes)
 	return out
 }
 
-func update(ctx context.Context, dir, remote string, c *http.Client, eco string) error {
+// fetch downloads an archive, unless it is up to date, and tells whether its
+// index is to be made.
+func fetch(ctx context.Context, dir, remote string, c *http.Client, eco string, now time.Time) (bool, error) {
 	path := ArchivePath(dir, eco)
 	u := strings.TrimSuffix(remote, "/") + "/" + url.PathEscape(eco) + "/all.zip"
-	now := time.Now().UTC()
-	if upToDate(ctx, c, u, path) {
+	r := askRemote(ctx, c, u)
+	if r.sameFile(path) {
 		// nothing new: the data is as recent as today's
 		_ = os.Chtimes(path, now, now)
 		if x, ok := loadIndex(dir, eco); ok {
 			x.meta.Updated = now
-			return writeMeta(indexDir(dir, eco), x.meta)
+			return false, writeMeta(indexDir(dir, eco), x.meta)
 		}
-	} else {
-		tmp := path + ".new"
-		err := download(ctx, c, u, tmp)
-		if err == nil {
-			var z *zip.ReadCloser
-			if z, err = zip.OpenReader(tmp); err == nil {
-				_ = z.Close()
-				err = os.Rename(tmp, path)
-			}
-		}
-		if err != nil {
-			_ = os.Remove(tmp)
-			return err
+		return true, nil
+	}
+	tmp := path + ".new"
+	err := downloadArchive(ctx, c, u, tmp, r)
+	if err == nil {
+		var z *zip.ReadCloser
+		if z, err = zip.OpenReader(tmp); err == nil {
+			_ = z.Close()
+			err = os.Rename(tmp, path)
 		}
 	}
+	if err != nil {
+		_ = os.Remove(tmp)
+		return false, err
+	}
+	return true, nil
+}
+
+func indexUpdate(dir, eco string, now time.Time) error {
 	x, err := makeIndex(dir, eco, now)
 	if err == nil && x.meta.Unreadable > 0 {
 		err = fmt.Errorf("%d records of %d cannot be read (%s): some CVEs may be missing", x.meta.Unreadable, x.meta.Records, x.meta.UnreadableID[0])
 	}
 	return err
-}
-
-// upToDate compares the CRC32C of the local archive with the X-Goog-Hash
-// header of the remote one, to skip a download that would change nothing.
-func upToDate(ctx context.Context, c *http.Client, u, path string) bool {
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	h := crc32.New(crc32.MakeTable(crc32.Castagnoli))
-	_, err = io.Copy(h, f)
-	_ = f.Close()
-	if err != nil {
-		return false
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, u, nil)
-	if err != nil {
-		return false
-	}
-	req.Header.Set("User-Agent", UserAgent)
-	resp, err := c.Do(req)
-	if err != nil {
-		return false
-	}
-	_ = resp.Body.Close()
-	sum := make([]byte, 4)
-	binary.BigEndian.PutUint32(sum, h.Sum32())
-	want := "crc32c=" + base64.StdEncoding.EncodeToString(sum)
-	for _, v := range resp.Header.Values("X-Goog-Hash") {
-		for _, part := range strings.Split(v, ",") {
-			if strings.TrimSpace(part) == want {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // Convert turns an OSV record into a Vuln for component c.

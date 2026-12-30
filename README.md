@@ -26,7 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/
 - **Explained for everyone.** `--explain` adds, under each finding, what is wrong in plain words, the business risk, the first step and a guide: for the developer and for the manager who just became responsible for security.
 - **Prioritised.** CVEs exploited in the wild (CISA KEV) first, then by [EPSS](https://www.first.org/epss/) probability of exploitation and CVSS score. `affected CVE-...` answers "is this server hit by today's CVE?" in one command; `--baseline` shows only what is new since the last scan, and `diff` compares two reports (new, fixed, unchanged), with a Markdown output ready for a pull request comment.
 
-> **Ubuntu users of 0.3.1 and earlier:** these versions said "no known CVE" for every Ubuntu package, which was false. Upgrade to 0.3.2, run `attackscout-agent db update` and scan again ([changelog](CHANGELOG.md)).
+> **Ubuntu users of 0.3.1 and earlier:** these versions said "no known CVE" for every Ubuntu package, which was false. Upgrade to 0.3.3, run `attackscout-agent db update` and scan again ([changelog](CHANGELOG.md)).
 
 ## Contents
 
@@ -63,14 +63,14 @@ Packages:
 |---|---|
 | Homebrew (macOS, Linux) | `brew install --cask attackscout/tap/attackscout-agent` |
 | Scoop (Windows) | `scoop bucket add attackscout https://github.com/AttackScout/scoop-bucket` then `scoop install attackscout-agent` |
-| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.3.2_amd64.deb` (from the release) |
-| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.3.2-1.x86_64.rpm` (from the release) |
-| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.2_x86_64.apk` (from the release) |
+| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.3.3_amd64.deb` (from the release) |
+| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.3.3-1.x86_64.rpm` (from the release) |
+| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.3_x86_64.apk` (from the release) |
 | PyPI (pip, pipx, uv) | `pipx install attackscout` or `pip install attackscout` (wheel per platform, the Go binary inside; since 0.3.1) |
 | Go 1.26+ | `go install github.com/attackscout/attackscout-agent@latest` |
-| Docker | `docker run --rm -v "$PWD:/src:ro" attackscout/agent` (Docker Hub), or `ghcr.io/attackscout/attackscout-agent:0.3.2` (GHCR) |
+| Docker | `docker run --rm -v "$PWD:/src:ro" attackscout/agent` (Docker Hub), or `ghcr.io/attackscout/attackscout-agent:0.3.3` (GHCR) |
 | winget (Windows) | Coming soon: the package is not yet accepted in `microsoft/winget-pkgs`. Use the script or Scoop meanwhile. |
-| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.3.2`, hook `attackscout-agent` |
+| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.3.3`, hook `attackscout-agent` |
 
 Prebuilt archives for Linux, macOS and Windows (amd64 and arm64) and `checksums.txt` are attached to each [GitHub release](https://github.com/AttackScout/attackscout-agent/releases). Check the install with `attackscout-agent version`. Details, manual install and checksum verification: [install](docs/install.md).
 
@@ -118,7 +118,7 @@ attackscout-agent badge --report now.json
 The real output below comes from running the tool on the fake WordPress site and the nginx configuration in `testdata/` of this repository, on a Windows machine (hence the "not applicable" line for permissions; on Linux they are checked). It is shortened: the list of findings is cut where marked.
 
 ```text
-AttackScout agent 0.3.2 - local scan, read only
+AttackScout agent 0.3.3 - local scan, read only
 Network: nothing was sent
 root: wordpress
 nginx: nginx
@@ -158,6 +158,30 @@ https://attackscout.com/en?utm_source=attackscout-agent&utm_medium=cli&utm_campa
 Since 0.2.4 a second link follows: a free account on attackscout.com that follows the domain from the outside and alerts you when its exposure changes. Both closing links appear only in the text report; `--no-audit-link` hides them.
 
 With `--fail-on high`, that same run exits with code `1`.
+
+### Is this server affected by today's CVE?
+
+Example with CVE-2026-136270 (glibc, privilege escalation, December 2026), in a container of an Ubuntu 24.04 image of January 2026 (`ubuntu:noble-20260113`). The output is real; the lines of `db update` and the two closing links are left out:
+
+```text
+$ attackscout-agent db update
+$ attackscout-agent affected CVE-2026-136270
+CVE-2026-136270: AFFECTED (2 component(s))
+
+  libc-bin 2.39-0ubuntu8.6 (system-package, Ubuntu)
+      found in: /var/lib/dpkg
+      fix: Upgrade libc-bin to 2.39-0ubuntu8.13 or later
+      EPSS: 0.3% chance of exploitation in 30 days (percentile 17)
+      advisory: https://osv.dev/vulnerability/UBUNTU-CVE-2026-136270
+
+  libc6 2.39-0ubuntu8.6 (system-package, Ubuntu)
+      found in: /var/lib/dpkg
+      fix: Upgrade libc6 to 2.39-0ubuntu8.13 or later
+      EPSS: 0.3% chance of exploitation in 30 days (percentile 17)
+      advisory: https://osv.dev/vulnerability/UBUNTU-CVE-2026-136270
+```
+
+The exit code is `1` here, `0` when the server is not affected, `3` when the tool cannot tell.
 
 ## What it checks
 
@@ -224,14 +248,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AttackScout/attackscout-agent@v0.3.2
+      - uses: AttackScout/attackscout-agent@v0.3.3
         with:
           fail-on: high
 ```
 
 | Platform | How | Guide |
 |---|---|---|
-| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.3.2`, alerts in the Security tab | [GitHub Actions](docs/github-actions.md) |
+| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.3.3`, alerts in the Security tab | [GitHub Actions](docs/github-actions.md) |
 | GitLab CI | `include:` `ci/gitlab/attackscout-agent.gitlab-ci.yml`, SARIF and JSON artifacts | [GitLab CI](docs/gitlab-ci.md) |
 | Azure DevOps | `ci/azure-devops/attackscout-agent.yml` template or the `AttackScoutAgent@0` task | [Azure DevOps](docs/azure-devops.md) |
 | Anything else | `attackscout-agent scan --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
@@ -257,7 +281,7 @@ docker run --rm -v attackscout-db:/home/scanner/.cache attackscout/agent db upda
 docker run --rm -v attackscout-db:/home/scanner/.cache -v "$PWD:/src:ro" attackscout/agent scan --root /src --project /src --db /home/scanner/.cache/attackscout-agent
 
 # same image on GHCR, pinned to a version
-docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.3.2
+docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.3.3
 ```
 
 Nothing is sent by default; see [Network: what leaves the machine](#network-what-leaves-the-machine). To check a domain from the outside too (DMARC, SPF, certificate, headers), use the free audit at [attackscout.com](https://attackscout.com/en?utm_source=attackscout-agent&utm_medium=readme&utm_campaign=docker).
@@ -364,6 +388,9 @@ go vet ./...
 ```
 
 Fixtures live in `testdata/` (fake WordPress, Drupal, Joomla and PrestaShop sites, nginx, Apache and IIS configurations, lockfiles, Terraform files). Tests never use the network: `db update` and `--online` are tested against local `httptest` servers.
+
+<!-- Survey: remove this line after 2027-01-15. -->
+How do you keep track of your servers? [10 questions, 3 minutes, anonymous](https://docs.google.com/forms/d/e/1FAIpQLSeJW9X2RG-yAFj4Ho_ukCk8wjiTBQu39Vgd6Tk8vKbgsF8O0g/viewform?hl=en): the answers help us decide what comes next for this tool.
 
 ## License
 

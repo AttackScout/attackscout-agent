@@ -30,14 +30,16 @@ type affectedMatch struct {
 }
 
 type affectedResult struct {
-	Tool      string          `json:"tool"`
-	Version   string          `json:"version"`
-	ID        string          `json:"id"`
-	Status    string          `json:"status"` // affected, not_affected, unknown
-	CVEMode   string          `json:"cve_mode"`
-	Unchecked []string        `json:"cve_unchecked_ecosystems,omitempty"`
-	Gaps      []vulns.Gap     `json:"cve_gaps,omitempty"`
-	Matches   []affectedMatch `json:"matches"`
+	Tool      string      `json:"tool"`
+	Version   string      `json:"version"`
+	ID        string      `json:"id"`
+	Status    string      `json:"status"` // affected, not_affected, unknown
+	CVEMode   string      `json:"cve_mode"`
+	Unchecked []string    `json:"cve_unchecked_ecosystems,omitempty"`
+	Gaps      []vulns.Gap `json:"cve_gaps,omitempty"`
+	// Hint says what to do first when the databases cannot be downloaded.
+	Hint    string          `json:"hint,omitempty"`
+	Matches []affectedMatch `json:"matches"`
 }
 
 func matchesID(v vulns.Vuln, id string) bool {
@@ -135,6 +137,11 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 	default:
 		res.Status = "not_affected"
 	}
+	if res.Status == "unknown" && needsDownload(rep.Gaps) {
+		if hint := certificatesHint(e); !hint.IsZero() {
+			res.Hint = hint.Render(*lang)
+		}
+	}
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
@@ -154,6 +161,17 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 	return code
 }
 
+// needsDownload tells whether "db update" or --online would complete the answer.
+func needsDownload(gaps []vulns.Gap) bool {
+	for _, g := range gaps {
+		switch g.Code {
+		case vulns.GapNoDatabase, vulns.GapDatabase, vulns.GapOutdated, vulns.GapLookup:
+			return true
+		}
+	}
+	return false
+}
+
 func writeAffected(w io.Writer, r affectedResult, lang string) {
 	t := func(key string, args ...any) string { return i18n.M(key, args...).Render(lang) }
 	var b strings.Builder
@@ -166,6 +184,9 @@ func writeAffected(w io.Writer, r affectedResult, lang string) {
 		fmt.Fprintln(&b, t("affected.unknown", r.ID))
 		if len(r.Unchecked) > 0 {
 			fmt.Fprintln(&b, t("affected.unchecked", strings.Join(r.Unchecked, ", ")))
+		}
+		if r.Hint != "" {
+			fmt.Fprintln(&b, r.Hint)
 		}
 	}
 	for _, g := range r.Gaps {

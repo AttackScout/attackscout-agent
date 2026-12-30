@@ -14,6 +14,7 @@ import (
 // OSRelease is what etc/os-release says of the system.
 type OSRelease struct {
 	ID      string // "ubuntu"
+	Like    string // ID_LIKE, "debian"
 	Version string // VERSION_ID, "24.04"
 	Name    string // PRETTY_NAME, or ID and VERSION_ID
 }
@@ -39,6 +40,8 @@ func ReadOSRelease(sysroot string) OSRelease {
 		switch k {
 		case "ID":
 			o.ID = v
+		case "ID_LIKE":
+			o.Like = v
 		case "VERSION_ID":
 			o.Version = v
 		case "PRETTY_NAME":
@@ -83,6 +86,26 @@ func (o OSRelease) Ecosystem() (eco, release string) {
 func OSEcosystem(sysroot string) string {
 	eco, _ := ReadOSRelease(sysroot).Ecosystem()
 	return eco
+}
+
+// InstallCertificates returns the command that installs the root certificates
+// ("" when the distribution is not known).
+func (o OSRelease) InstallCertificates() string {
+	for _, id := range append([]string{o.ID}, strings.Fields(o.Like)...) {
+		switch id {
+		case "debian", "ubuntu":
+			return "apt-get update && apt-get install -y ca-certificates"
+		case "alpine":
+			return "apk add ca-certificates"
+		case "rhel", "fedora", "centos", "rocky", "almalinux":
+			return "dnf install -y ca-certificates"
+		case "suse", "opensuse", "sles":
+			return "zypper install -y ca-certificates-mozilla"
+		case "arch":
+			return "pacman -S ca-certificates"
+		}
+	}
+	return ""
 }
 
 // reThirdParty recognizes the version suffixes of the usual third-party

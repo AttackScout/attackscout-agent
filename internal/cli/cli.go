@@ -69,6 +69,9 @@ type env struct {
 	roots   []string
 	phpDirs []string
 	sysroot string
+	// noRoots tells whether the system has no root certificate, without which
+	// nothing can be downloaded.
+	noRoots func() bool
 	// anonymous sharing (see internal/share)
 	getenv share.Env
 	store  share.Store
@@ -81,7 +84,8 @@ type env struct {
 
 func defaultEnv() env {
 	e := env{exec: inventory.LocalExec, now: time.Now, goos: runtime.GOOS, getwd: os.Getwd,
-		getenv: os.Getenv, store: share.DefaultStore(), send: sendShare,
+		noRoots: vulns.NoRootCertificates,
+		getenv:  os.Getenv, store: share.DefaultStore(), send: sendShare,
 		stdin: os.Stdin, interactive: isTerminal}
 	if e.goos == "windows" {
 		e.nginx = []string{`C:\nginx\conf`}
@@ -398,10 +402,11 @@ func runDBUpdate(args []string, stdout, stderr io.Writer, e env) int {
 	fs := flag.NewFlagSet("db update", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	db := fs.String("db", "", "")
-	defaults := append([]string{}, inventory.Ecosystems...)
+	var defaults []string
 	if osEco := inventory.OSEcosystem(e.sysroot); osEco != "" {
-		defaults = append(defaults, osEco)
+		defaults = append(defaults, osEco) // the longest first: it is indexed during the other downloads
 	}
+	defaults = append(defaults, inventory.Ecosystems...)
 	ecos := fs.String("ecosystems", strings.Join(defaults, ","), "")
 	fs.Usage = func() {}
 	if code, ok := parseFlags(fs, args, stdout); !ok {
@@ -429,16 +434,36 @@ func runDBUpdate(args []string, stdout, stderr io.Writer, e env) int {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	code := ExitOK
+	code, certificates := ExitOK, false
 	for _, k := range keys {
 		if res[k] != nil {
+			certificates = certificates || vulns.CertificateProblem(res[k])
 			_, _ = fmt.Fprintf(stderr, "%s: %v\n", k, res[k])
 			code = ExitFindings
 			continue
 		}
 		_, _ = fmt.Fprintf(stdout, "%s: ok (%s)\n", k, dir)
 	}
+	if certificates {
+		hint := certificatesHint(e)
+		if hint.IsZero() {
+			hint = i18n.M("certs.unknown")
+		}
+		_, _ = fmt.Fprintln(stderr, hint.Render("en"))
+	}
 	return code
+}
+
+// certificatesHint says what to install when this system has no root
+// certificate, the case of the minimal container images; else it is empty.
+func certificatesHint(e env) i18n.Msg {
+	if e.noRoots == nil || !e.noRoots() {
+		return i18n.Msg{}
+	}
+	if cmd := inventory.ReadOSRelease(e.sysroot).InstallCertificates(); cmd != "" {
+		return i18n.M("certs.install", cmd)
+	}
+	return i18n.M("certs.missing")
 }
 
 func firstDir(candidates []string) string {
