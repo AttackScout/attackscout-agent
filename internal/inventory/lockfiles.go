@@ -64,12 +64,70 @@ var unsupported = map[string]string{
 	"paket.lock": EcoNuGet,
 }
 
+// manifests are the files that name the packages that a project asks for, and
+// not the ones that are installed: without a lockfile, they are reported.
+var manifests = map[string]struct {
+	eco  string
+	asks func(data []byte) bool // whether it names a package at all
+}{
+	"package.json":   {EcoNPM, npmAsks},
+	"composer.json":  {EcoPackagist, composerAsks},
+	"Gemfile":        {EcoRubyGems, regexp.MustCompile(`(?m)^\s*gem[\s(]`).Match},
+	"Pipfile":        {EcoPyPI, regexp.MustCompile(`(?m)^\[packages\]\s*[\w"]`).Match},
+	"pyproject.toml": {EcoPyPI, pyprojectAsks},
+	"setup.py":       {EcoPyPI, regexp.MustCompile(`install_requires\s*=\s*(\[\s*[^\]\s]|[^\[\s])`).Match},
+	"setup.cfg":      {EcoPyPI, regexp.MustCompile(`(?m)^install_requires\s*=\s*\S`).Match},
+}
+
+// reWordPress: the core, the plugins and the themes come with their packages.
+// The manifests that they still hold are for their developers.
+var reWordPress = regexp.MustCompile(`(^|/)wp-(admin|content|includes)/`)
+
+// npmAsks leaves out the development packages: a server does not install them,
+// and node_modules is reported when somebody did.
+func npmAsks(data []byte) bool {
+	var m struct{ Dependencies, OptionalDependencies map[string]any }
+	return json.Unmarshal(data, &m) != nil || len(m.Dependencies)+len(m.OptionalDependencies) > 0
+}
+
+var (
+	rePyDepends = regexp.MustCompile(`(?m)^\s*dependencies\s*=\s*\[\s*[^\]\s]`)
+	rePoetry    = regexp.MustCompile(`(?m)^\[tool\.poetry\.dependencies\][^\[]*`)
+	reTOMLKey   = regexp.MustCompile(`(?m)^\s*"?([\w.-]+)"?\s*=`)
+)
+
+// pyprojectAsks reads the list of the standard and the section of Poetry, where
+// Python itself is a line.
+func pyprojectAsks(data []byte) bool {
+	return rePyDepends.Match(data) || slices.ContainsFunc(reTOMLKey.FindAllSubmatch(rePoetry.Find(data), -1),
+		func(m [][]byte) bool { return string(m[1]) != "python" })
+}
+
+// composerAsks leaves out PHP itself and its extensions, which have no vendor.
+func composerAsks(data []byte) bool {
+	var m struct{ Require map[string]any }
+	if json.Unmarshal(data, &m) != nil {
+		return true
+	}
+	for name := range m.Require {
+		if strings.Contains(name, "/") {
+			return true
+		}
+	}
+	return false
+}
+
+// reArchive recognizes the Java archives, which hold their own copy of the
+// libraries, and not the ones that start Maven and Gradle.
+var reArchive = regexp.MustCompile(`(?i)\.(jar|war|ear)$`)
+var reWrapper = regexp.MustCompile(`^(gradle|maven)-wrapper\.jar$`)
+
 // writtenByLine are the lockfiles that stay valid when their end is missing.
 var writtenByLine = map[string]bool{"yarn.lock": true, "pnpm-lock.yaml": true, "Gemfile.lock": true, "gems.locked": true, "go.sum": true}
 
 // skipDirs: installed copies are not lockfiles; vendor and node_modules are
 // read through their lockfiles.
-var skipDirs = regexp.MustCompile(`(^|[/\\])(node_modules|vendor|\.git|\.terraform)$`)
+var skipDirs = regexp.MustCompile(`(^|[/\\])(node_modules|vendor|site-packages|dist-packages|\.git|\.terraform)$`)
 
 func init() { scalibrlog.SetLogger(listener{}) }
 
@@ -134,12 +192,33 @@ type lockReader struct {
 	until time.Time
 	out   []Component
 	// listed are the directories with a lockfile that was read, by ecosystem;
-	// installed the directories with installed packages.
+	// installed the directories with installed packages, and asked the manifests.
 	listed    map[string][]string
 	installed []installed
+	asked     []installed
+	// members are the parts of the project that a package-lock.json covers,
+	// by directory of the lockfile.
+	members map[string]map[string]bool
 }
 
-type installed struct{ eco, parent, path string }
+type installed struct{ eco, parent, path, code string }
+
+// covers tells whether a lockfile read in the directory d lists what is
+// installed in i: Composer writes "vendor" next to its lockfile, and
+// package-lock.json names the workspaces that it covers.
+func (r *lockReader) covers(d string, i installed) bool {
+	if d == i.parent {
+		return true
+	}
+	rel := i.parent
+	if d != "." {
+		var under bool
+		if rel, under = strings.CutPrefix(i.parent, d+"/"); !under {
+			return false
+		}
+	}
+	return i.eco != EcoPackagist && (len(r.members[d]) == 0 || i.eco != EcoNPM || r.members[d][rel])
+}
 
 // Lockfiles reads npm, Yarn (v1 and Berry), pnpm, Composer, pip
 // requirements, Poetry, Bundler, Go modules, Maven and NuGet files under dir with the osv-scalibr extractors.
@@ -159,7 +238,7 @@ func Lockfiles(dir string, log *disk.Log, within ...string) []Component {
 		}
 		exts = append(exts, source{f.eco, e})
 	}
-	r := lockReader{dir: dir, log: log, until: time.Now().Add(treeTime), listed: map[string][]string{}}
+	r := lockReader{dir: dir, log: log, until: time.Now().Add(treeTime), listed: map[string][]string{}, members: map[string]map[string]bool{}}
 	walk := disk.Walker{Root: dir, MaxDepth: maxLockDepth, MaxFiles: maxEntries, Within: within, Log: log}
 	late := false
 	var err error
@@ -184,6 +263,16 @@ func Lockfiles(dir string, log *disk.Log, within ...string) []Component {
 			log.Add(disk.Unread{Path: e.Path, Code: disk.Unsupported, Ecosystem: eco})
 			return false
 		}
+		if m, ok := manifests[e.Name]; ok {
+			if reWordPress.MatchString(e.Rel) {
+				return false
+			}
+			if data, _, err := r.data(e.Rel); err != nil || m.asks(data) {
+				r.asked = append(r.asked, installed{m.eco, path.Dir(e.Rel), e.Path, disk.Manifest})
+			}
+			return false
+		}
+		r.packagesFile(e)
 		if e.Name == "go.sum" {
 			if _, err := r.fs.Stat(path.Join(path.Dir(e.Rel), "go.mod")); err != nil {
 				r.goSum(e)
@@ -199,10 +288,17 @@ func Lockfiles(dir string, log *disk.Log, within ...string) []Component {
 		return false
 	})
 	for _, i := range r.installed {
+		if !slices.ContainsFunc(r.listed[i.eco], func(d string) bool { return r.covers(d, i) }) {
+			log.Add(disk.Unread{Path: i.path, Code: i.code, Ecosystem: i.eco})
+		}
+	}
+	for _, i := range r.asked {
+		// a lockfile above is enough: the examples and the tests of a project
+		// have manifests that nobody installs
 		if !slices.ContainsFunc(r.listed[i.eco], func(d string) bool {
 			return d == "." || d == i.parent || strings.HasPrefix(i.parent, d+"/")
 		}) {
-			log.Add(disk.Unread{Path: i.path, Code: disk.NoLockfile, Ecosystem: i.eco})
+			log.Add(disk.Unread{Path: i.path, Code: i.code, Ecosystem: i.eco})
 		}
 	}
 	return r.out
@@ -221,16 +317,51 @@ func (sizeless) Sys() any           { return nil }
 // packagesDir remembers a directory of installed packages, which is read
 // through the lockfile next to it.
 func (r *lockReader) packagesDir(e disk.Entry) {
-	switch e.Name {
-	case "node_modules":
+	holds := func(yes func(name string) bool) bool {
 		names, _ := os.ReadDir(e.Path)
-		if slices.ContainsFunc(names, func(n fs.DirEntry) bool { return !strings.HasPrefix(n.Name(), ".") }) {
-			r.installed = append(r.installed, installed{EcoNPM, path.Dir(e.Rel), e.Path})
+		return slices.ContainsFunc(names, func(n fs.DirEntry) bool { return yes(n.Name()) })
+	}
+	add := func(eco string) {
+		r.installed = append(r.installed, installed{eco, path.Dir(e.Rel), e.Path, disk.NoLockfile})
+	}
+	switch strings.ToLower(e.Name) {
+	case "node_modules":
+		if holds(func(n string) bool { return !strings.HasPrefix(n, ".") }) {
+			add(EcoNPM)
 		}
 	case "vendor":
 		if _, err := os.Stat(filepath.Join(e.Path, "composer", "installed.json")); err == nil {
-			r.installed = append(r.installed, installed{EcoPackagist, path.Dir(e.Rel), e.Path})
+			add(EcoPackagist)
 		}
+		if _, err := os.Stat(filepath.Join(e.Path, "bundle", "ruby")); err == nil {
+			add(EcoRubyGems)
+		}
+	case "site-packages", "dist-packages":
+		if holds(func(n string) bool { return rePyInstalled.MatchString(n) && !rePyTools.MatchString(n) }) {
+			add(EcoPyPI)
+		}
+	case "bin":
+		if holds(func(n string) bool { return strings.EqualFold(filepath.Ext(n), ".dll") }) {
+			add(EcoNuGet) // the libraries of an ASP.NET site
+		}
+	}
+}
+
+// The packages that a virtual environment always holds are not the ones of the
+// project.
+var (
+	rePyInstalled = regexp.MustCompile(`\.(dist-info|egg-info|egg)$`)
+	rePyTools     = regexp.MustCompile(`(?i)^(pip|setuptools|wheel)-`)
+)
+
+// packagesFile remembers a program that holds its libraries: they are not read.
+func (r *lockReader) packagesFile(e disk.Entry) {
+	switch {
+	case reArchive.MatchString(e.Name) && !reWrapper.MatchString(e.Name):
+		// one line for a directory of a hundred archives
+		r.log.Add(disk.Unread{Path: filepath.Join(filepath.Dir(e.Path), "*"+strings.ToLower(filepath.Ext(e.Name))), Code: disk.Unsupported, Ecosystem: EcoMaven})
+	case strings.HasSuffix(e.Name, ".deps.json"):
+		r.installed = append(r.installed, installed{EcoNuGet, path.Dir(e.Rel), e.Path, disk.Unsupported})
 	}
 }
 
@@ -258,7 +389,7 @@ func (r *lockReader) read(eco string, x filesystem.Extractor, e disk.Entry) {
 		}
 	}
 	if e.Name == "package-lock.json" || e.Name == "npm-shrinkwrap.json" {
-		fromRegistry(pkgs, data)
+		r.members[path.Dir(e.Rel)] = fromRegistry(pkgs, data)
 	}
 	all := true
 	for _, pkg := range pkgs {
@@ -327,7 +458,8 @@ func local(p *extractor.Package) bool {
 // fromRegistry corrects the packages of npm that the library takes for a part
 // of the project, and never reports: the ones without "resolved", because
 // they came inside of another package or because npm was told to leave it out.
-func fromRegistry(pkgs []*extractor.Package, data []byte) {
+// It returns the directories of the parts of the project.
+func fromRegistry(pkgs []*extractor.Package, data []byte) map[string]bool {
 	var lock struct {
 		Packages map[string]struct {
 			Resolved string `json:"resolved"`
@@ -336,13 +468,14 @@ func fromRegistry(pkgs []*extractor.Package, data []byte) {
 		} `json:"packages"`
 	}
 	if json.Unmarshal(data, &lock) != nil {
-		return
+		return nil
 	}
-	own := map[string]bool{}
+	own, members := map[string]bool{}, map[string]bool{}
 	for p, d := range lock.Packages {
 		if i := strings.LastIndex(p, "node_modules/"); i >= 0 && !strings.HasPrefix(d.Resolved, "file:") {
 			continue
 		}
+		members[p] = true
 		if d.Name == "" {
 			d.Name = path.Base(p)
 			if scope := path.Base(path.Dir(p)); strings.HasPrefix(scope, "@") {
@@ -356,6 +489,7 @@ func fromRegistry(pkgs []*extractor.Package, data []byte) {
 			p.Metadata.(*jsmeta.JavascriptPackageMetadata).Source = jsmeta.Other
 		}
 	}
+	return members
 }
 
 func firstLine(s string) string {

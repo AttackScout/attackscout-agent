@@ -36,6 +36,7 @@ var catalog = map[string][2]string{
 	"unread.skipped":     {"part of the file is not understood (%s)", "une partie du fichier n'est pas comprise (%s)"},
 	"unread.direct_only": {"does not list the indirect dependencies", "ne cite pas les dépendances indirectes"},
 	"unread.no_lockfile": {"installed packages without the lockfile that lists them", "paquets installés sans le fichier de verrouillage qui les liste"},
+	"unread.manifest":    {"names packages, and no lockfile says which ones are installed", "nomme des paquets, sans fichier de verrouillage qui dise lesquels sont installés"},
 	"unread.unsupported": {"format not read by this tool", "format que cet outil ne lit pas"},
 	"note.eol.date":      {"End-of-life table embedded in the binary, dated %s", "Table de fin de vie embarquée dans le binaire, datée du %s"},
 	"note.no-root":       {"No web root given or found (use --root)", "Aucune racine web donnée ni trouvée (utilisez --root)"},

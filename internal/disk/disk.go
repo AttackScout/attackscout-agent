@@ -39,6 +39,7 @@ const (
 	Skipped     = "skipped"      // an entry of the file, see Detail
 	DirectOnly  = "direct_only"  // the file does not list the indirect dependencies
 	NoLockfile  = "no_lockfile"  // installed packages, without the file that lists them
+	Manifest    = "manifest"     // names the packages wanted, without a lockfile
 	Unsupported = "unsupported"  // format that this tool does not read
 	Account     = "other_user"   // belongs to another account
 	Writable    = "all_writable" // every account can change it
