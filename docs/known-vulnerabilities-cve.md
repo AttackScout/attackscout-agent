@@ -7,7 +7,7 @@ attackscout-agent db update                      # once, needs network
 attackscout-agent scan --root /var/www/site --project /srv/app
 ```
 
-Without a local database and without `--online`, the report says "CVEs not checked" and never claims there is no CVE.
+Without a local database and without `--online`, the report says "CVEs not checked" and never claims there is no CVE. The same goes for an outdated or partly unreadable database, and for a distribution, a release or a package that is not covered: see [what the report says when it cannot tell](cve-scanning-depth.md#what-the-report-says-when-it-cannot-tell).
 
 ## Supported lockfiles
 
@@ -20,8 +20,8 @@ Without a local database and without `--online`, the report says "CVEs not check
 | Go | `go.mod`, `go.sum` (when alone), Terraform and OpenTofu providers |
 | NuGet | `packages.lock.json`, `packages.config`, `*.csproj` |
 | Maven | `pom.xml` (literal versions) |
-| Debian, Ubuntu | dpkg database (`/var/lib/dpkg/status`) |
-| Red Hat, Rocky Linux, AlmaLinux, SUSE | rpm database (`/var/lib/rpm`) |
+| Ubuntu, Debian | dpkg database (`/var/lib/dpkg/status`) |
+| Red Hat Enterprise Linux, Rocky Linux, AlmaLinux | rpm database (`/var/lib/rpm`) |
 | Alpine | apk database (`/lib/apk/db/installed`) |
 
 The system databases are read under `--sysroot` (default `/`). The full list, with CMS and web servers, is in [how deep the CVE scan goes](cve-scanning-depth.md).

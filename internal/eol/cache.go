@@ -7,11 +7,12 @@ import (
 	"time"
 )
 
-// Slugs maps the products of the table to their endoflife.date name.
+// Slugs maps the products of the table to their endoflife.date name. IIS and
+// PrestaShop are not on endoflife.date: the table of the binary is used.
 var Slugs = map[string]string{
-	"php": "php", "wordpress": "wordpress", "drupal": "drupal", "joomla": "joomla", "prestashop": "prestashop",
+	"php": "php", "wordpress": "wordpress", "drupal": "drupal", "joomla": "joomla",
 	"nodejs": "nodejs", "dotnet": "dotnet", "react": "react", "nextjs": "nextjs",
-	"nginx": "nginx", "apache": "apache-http-server", "iis": "iis",
+	"nginx": "nginx", "apache": "apache-http-server",
 }
 
 // CachePath is where "db update" stores the endoflife.date data of a product.
