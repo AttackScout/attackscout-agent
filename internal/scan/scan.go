@@ -199,6 +199,12 @@ func Run(ctx context.Context, o Options) Report {
 			cve.Status = NotChecked
 		}
 	}
+	if g, ok := kernelGap(cve.Items, inventory.RunningKernel(o.SysRoot)); ok && o.Matcher != nil {
+		cve.Gaps = append(cve.Gaps, g)
+		if g.State() != vulns.StateChecked && cve.Status == Pass {
+			cve.Status = NotChecked
+		}
+	}
 	vfs, items := append(cve.Findings, ExploitedUnfixed(cve.Items, o.KEV)...), cve.Items
 	rep.Items, rep.Unchecked, rep.CVEMode, rep.Gaps, rep.Unfixed = items, cve.Unchecked, cve.Mode, cve.Gaps, CountUnfixed(items)
 	rep.KEVLoaded = o.KEV != nil

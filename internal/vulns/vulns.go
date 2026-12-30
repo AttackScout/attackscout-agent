@@ -139,6 +139,12 @@ type Matcher interface {
 	Match(ctx context.Context, comps []inventory.Component) Result
 }
 
+// Judge looks for what allows the answer "not affected" by a CVE that no
+// component matches. running is the version of the kernel that runs.
+type Judge interface {
+	Judge(ctx context.Context, id string, comps []inventory.Component, running string) (Judgement, error)
+}
+
 // ArchivePath is where the library keeps the archive of an ecosystem.
 func ArchivePath(dir, eco string) string {
 	return filepath.Join(dir, "osv-scalibr", eco, "all.zip")

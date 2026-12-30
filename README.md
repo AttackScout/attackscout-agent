@@ -94,7 +94,7 @@ attackscout-agent scan --root /var/www/site --project /srv/app
 # each finding explained in plain words (risk, first step, guide)
 attackscout-agent scan --explain
 
-# is this server affected by one CVE? (exit 1 if yes, 0 if not, 3 if it cannot tell)
+# is this server affected by one CVE? (exit 1 if yes, 0 if a source says no, 3 if it cannot tell)
 attackscout-agent affected CVE-2024-4577
 
 # only what is new since a reference report, only CVEs likely to be exploited
@@ -183,6 +183,12 @@ CVE-2026-136270: AFFECTED (2 component(s))
 
 The exit code is `1` here, `0` when the server is not affected, `3` when the tool cannot tell.
 
+"Not affected" needs a source: the record of the distribution (or of npm, PyPI...) says it, or the installed version is out of the range that this record gives. The answer names that record. In every other case the answer is "unknown", with the reason and the page to read. That is normal in these cases:
+
+- Alpine, Red Hat, AlmaLinux and Rocky Linux publish a CVE only once it is fixed: before that, the tool cannot know whether you are affected;
+- the flaw is in the Linux kernel and you ask from a container: the kernel is the one of the host machine, ask there;
+- the number is not in the data: too recent, not public yet, or without any package of your distribution.
+
 ## What it checks
 
 Every finding has a stable identifier, a severity (`info`, `low`, `medium`, `high`, `critical`), a short message and a fix. Each check reports one status: `pass`, `fail`, `not_applicable` or `not_checked`. A check that makes no sense on a system says `not_applicable`; a check that could not run says `not_checked`. Neither is ever shown as `pass`.
@@ -227,7 +233,7 @@ It reads certificate **files** on disk. It does not open a connection to your si
 
 Commands: `scan`, `affected CVE-ID` (`--root`, `--project`, `--db`, `--online`, `--json`, `--lang`), `db update` (`--db`, `--ecosystems`; default npm, Packagist, PyPI, NuGet, Go, RubyGems, Maven and the ecosystem of the system), `share status|on|off`, `init github|gitlab` (`--dir`, `--force`, `--stdout`), `badge` (`--report`, `--format markdown|html|url`), `version`, `help`.
 
-Exit codes: `0` success, `1` a finding reached `--fail-on` (`affected`: the server is affected; `db update`: a source failed), `2` usage error, `3` `affected` cannot tell (CVE databases missing). Full reference: [command line](docs/command-line-reference.md).
+Exit codes: `0` success, `1` a finding reached `--fail-on` (`affected`: the server is affected; `db update`: a source failed), `2` usage error, `3` `affected` cannot tell (no source rules the CVE out: nothing published by the distribution, kernel of the host, databases missing or outdated...). In a script, treat `3` as "to check", never as "not affected". Full reference: [command line](docs/command-line-reference.md).
 
 ## Use it in CI
 
@@ -293,7 +299,7 @@ Nothing is sent by default; see [Network: what leaves the machine](#network-what
 Two explicit commands use the network, and only them:
 
 - `attackscout-agent db update` downloads the OSV archives (`all.zip`) of each ecosystem from `https://osv-vulnerabilities.storage.googleapis.com`, the CISA KEV list from `https://www.cisa.gov`, the FIRST EPSS scores from `https://epss.empiricalsecurity.com` and the endoflife.date data from `https://endoflife.date`, into the user cache directory (`--db` to change it). Nothing about your server is sent.
-- `attackscout-agent scan --online` sends to `https://api.osv.dev` the **name, version and ecosystem** of each package, then fetches the details of the matching vulnerabilities by their identifiers. No path, file name, host name or domain name is sent. Local npm packages (`file:` links) are not sent.
+- `attackscout-agent scan --online` sends to `https://api.osv.dev` the **name, version and ecosystem** of each package, then fetches the details of the matching vulnerabilities by their identifiers. `affected --online` also sends the identifier of the CVE that you ask about. No path, file name, host name or domain name is sent. Local npm packages (`file:` links) are not sent.
 
 Every request names the tool in its `User-Agent` header, and nothing else: `attackscout-agent/<version> (+https://github.com/AttackScout/attackscout-agent)`. It lets the operators of these servers, and AttackScout for the anonymous statistics below, know which versions are in use. There is no other identifier and no hidden telemetry. `badge` and `init` use no network: the badge is a static image address computed locally, the CI file comes from a template inside the binary.
 
@@ -317,7 +323,7 @@ How this is guaranteed: `nonetwork_test.go` parses every source file and only `i
 
 ### Am I affected by this CVE?
 
-`attackscout-agent affected CVE-2024-4577` scans the server and answers in one line: affected (with the component, version, where it was found and the fixed version), not affected, or unknown when the CVE databases are missing. Exit codes `1`, `0` and `3` make it usable in a script or a fleet tool (Ansible, an SSH loop).
+`attackscout-agent affected CVE-2024-4577` scans the server and answers in one line: affected (with the component, version, where it was found and the fixed version), not affected (with the record that says so), or unknown (with the reason and the page to read). Exit codes `1`, `0` and `3` make it usable in a script or a fleet tool (Ansible, an SSH loop).
 
 ### How do I check my website security from the server?
 
@@ -366,7 +372,9 @@ This tool sees the inside of your server. It cannot see what a visitor or a scan
 ## Limits
 
 - System packages: Ubuntu, Debian, Alpine, Red Hat Enterprise Linux, Rocky Linux and AlmaLinux. On any other distribution (Fedora, SUSE, Arch, Amazon Linux...) the report says that their CVEs are not checked. What was compared with the official trackers, and what remains unproven: [CVE depth](docs/cve-scanning-depth.md#how-far-the-results-were-verified).
-- Alpine, Red Hat, Rocky Linux and AlmaLinux publish a CVE once it is fixed: the tool finds the missing updates there, not the CVEs still without a fix.
+- Alpine, Red Hat, Rocky Linux and AlmaLinux publish a CVE once it is fixed: the tool finds the missing updates there, not the CVEs still without a fix. `scan` never shows the CVE check as `pass` there, and `affected` answers "unknown" for a CVE without a published fix. When a fix is published, the answer covers the packages that the advisory names: another package with the same flaw may still wait for its own fix.
+- Linux kernel: the tool reads the installed packages and `/proc/sys/kernel/osrelease` (what `uname -r` prints). In a container, or with a kernel supplied by the hosting provider, it says that the kernel is not checked. Live patches (Livepatch, kpatch) are not seen: a CVE they fix is still reported.
+- `affected` cannot link a package from another source to the CVE when its name differs from the one of the distribution (`docker-ce` and `docker.io`): it lists it as "not checked" next to the answer.
 - For languages, version comparison is done by osv-scalibr: SemVer for npm, Composer rules for Packagist, PEP 440 for PyPI, NuGet and Go rules. Composer branch names (`dev-main`) cannot be compared.
 - A constraint (`requests>=2.20`, `.csproj` reference, Terraform `~> 5.0`) is replaced by its smallest version: certainty `medium`.
 - `vendor/composer/installed.json` is not read: `composer.lock` is.

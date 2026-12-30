@@ -105,7 +105,8 @@ const usage = `attackscout-agent checks a website from inside its server. Read o
 
 Usage:
   attackscout-agent scan [flags]       scan the server
-  attackscout-agent affected CVE-ID    tell whether this server is affected by one CVE
+  attackscout-agent affected CVE-ID    tell whether this server is affected by one CVE:
+                                       yes (exit 1), no (0) or cannot tell (3)
   attackscout-agent diff OLD NEW       compare two JSON reports: new, fixed and unchanged findings
   attackscout-agent db update [flags]  download the OSV, CISA KEV, EPSS and end-of-life data (network)
   attackscout-agent share status|on|off  anonymous statistics, only with your consent
@@ -128,7 +129,8 @@ Scan flags:
   --no-audit-link  hide the link to the free external audit (text and markdown)
   --sysroot DIR    where to read the dpkg, rpm and apk databases (default: /)
   --lang LANG      en (default) or fr
-  --online         query api.osv.dev (sends package names, versions and ecosystems only)
+  --online         query api.osv.dev (sends package names, versions and ecosystems only;
+                   "affected" also sends the CVE identifier)
   --explain        explain each finding in plain words (risk, first step, guide)
   --baseline FILE  show only the findings absent from FILE, a previous JSON report
   --min-epss P     hide CVEs whose EPSS score is below P (0 to 1); exploited ones stay
@@ -163,7 +165,10 @@ Exit codes:
      db update: a source could not be downloaded
   2  usage error (command, flag, format, severity, language), or the report
      could not be written
-  3  affected: could not tell (CVE databases missing)
+  3  affected: could not tell: no source says that this server is not affected (the
+     distribution has published nothing on this CVE, the kernel is the one of the
+     host, CVE databases missing or outdated...). The answer gives the reason and
+     where to look. It never means "not affected".
 
 Examples:
   attackscout-agent db update
@@ -393,7 +398,7 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 }
 
 // onlineMatcher is one of the two paths allowed to use the network (--online).
-func onlineMatcher() vulns.Matcher {
+func onlineMatcher() matcher {
 	return vulns.Online{BaseURL: osvAPI, Client: vulns.NewHTTPClient()}
 }
 

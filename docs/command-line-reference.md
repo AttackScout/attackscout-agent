@@ -30,7 +30,7 @@ attackscout-agent help               print the usage
 | `--no-audit-link` | Hide the closing link to the free external audit (text output only; JSON and SARIF never contain it) |
 | `--sysroot DIR` | Where the dpkg, rpm and apk databases and `etc/os-release` are read. Default `/` (none on Windows). `--sysroot ""` skips the system packages (CI runner, container image) |
 | `--lang LANG` | `en` (default) or `fr` |
-| `--online` | Query api.osv.dev (sends package names, versions and ecosystems only) |
+| `--online` | Query api.osv.dev (sends package names, versions and ecosystems only; `affected` also sends the CVE identifier) |
 | `--db DIR` | Database directory (OSV archives, CISA KEV, EPSS, endoflife.date). Default: user cache directory + `attackscout-agent` |
 | `--explain` | Under each finding of the text report: what is wrong in plain words, the risk for the business, the first step and who to tell, and a guide on attackscout.com. The JSON report always has it in `explain` |
 | `--baseline FILE` | Show only the findings absent from `FILE`, a JSON report written earlier by `scan --format json`. A finding is the same when its identifier, path, component name and CVE are the same (an upgrade that keeps the CVE is not new). `--fail-on` applies to the findings left |
@@ -55,7 +55,32 @@ attackscout-agent help               print the usage
 attackscout-agent affected CVE-2024-4577 [--root DIR] [--project DIR] [--db DIR] [--online] [--json] [--lang fr]
 ```
 
-Runs the same inventory as `scan`, then looks for the CVE (or GHSA, or another OSV identifier) in the vulnerabilities of every component, by identifier and aliases. It prints the components affected, their version, where they were found, the fixed version, the CISA KEV flag and the EPSS score. Exit code `1` when affected, `0` when not, `3` when it cannot tell because an ecosystem was not checked (run `db update` or use `--online`).
+Runs the same inventory as `scan`, then looks for the CVE (or GHSA, or another OSV identifier) in the vulnerabilities of every component, by identifier and aliases. It prints the components affected, their version, where they were found, the fixed version, the CISA KEV flag and the EPSS score. Exit code `1` when affected, `0` when not, `3` when it cannot tell.
+
+Finding nothing is not an answer. "Not affected" needs a source, which the answer names (`sources` in JSON):
+
+| Source | What allows "not affected" |
+|---|---|
+| Debian, Ubuntu | The record of the CVE exists. It does not list this release, or the packages that it lists are not installed, or their installed version has the fix |
+| Alpine, Red Hat, AlmaLinux, Rocky Linux | An advisory for this release names the CVE, and the packages that it lists are not installed, or their installed version has the fix |
+| Projects (npm, Composer, PyPI, NuGet, Go, RubyGems, Maven), when no system packages are scanned | A record names the CVE, and the packages that it lists are not in the projects, or their version is out of the affected range |
+
+Everything else is "unknown", exit code `3`, with the reasons and where to look (`reasons` in JSON, each with `reason`, `message`, `url` and, for the rpm distributions, `command`):
+
+| `reason` | Meaning |
+|---|---|
+| `no_record` | The number is not in the data: too recent, not public yet, or without any package of this distribution |
+| `not_published` | Alpine, Red Hat, AlmaLinux and Rocky Linux publish a CVE only once it is fixed: nothing on this one |
+| `no_kernel_package` | The flaw is in the Linux kernel, and no kernel package is installed: the kernel is the one of the host (container) or of the hosting provider. Ask there, `uname -r` gives its version |
+| `other_kernel` | The flaw is in the Linux kernel, and the one that runs is none of the installed packages: kernel of the host, or server not restarted after an update |
+| `unknown_kernel` | The flaw is in the Linux kernel, and nothing says which one runs (another `--sysroot` than `/`) |
+| `not_comparable` | A package concerned comes from another source, from another module stream, or was installed without a package (PHP in the official Docker images) |
+| `advisories_only` | `--online` only: osv.dev cannot be asked which advisory of Red Hat, AlmaLinux or Rocky Linux names a CVE. Use the local database |
+| `lookup_failed` | The data could not be read |
+
+Without `reasons`, the databases are missing, more than 7 days old or partly unreadable, or the distribution is not covered: see `cve_gaps`, and run `db update` (or use `--online`).
+
+On a server with projects, the system must be ruled out too: a flaw of a library that npm knows can also be in a package of the distribution. To ask about the projects only: `--sysroot ""`.
 
 ## Order of the findings
 
@@ -78,10 +103,10 @@ Flags may come before, between or after the two files. `diff` reads two files an
 
 | Code | Meaning |
 |---|---|
-| `0` | Success |
+| `0` | Success; `affected`: a source says that the server is not affected |
 | `1` | A finding reached `--fail-on` (`diff`: a new finding); `affected`: the server is affected; `db update`: a source failed |
 | `2` | Usage error: no command, unknown command or flag, unknown format, severity or language, output file not writable, unreadable `--baseline` or `diff` report |
-| `3` | `affected` cannot tell: CVE databases missing, outdated or partly unreadable, distribution or release not covered |
+| `3` | `affected` cannot tell: no source rules the CVE out (nothing published by the distribution, kernel of the host, package from another source), CVE databases missing, outdated or partly unreadable, distribution or release not covered. Treat it as "to check", never as "not affected" |
 
 `attackscout-agent help`, `--help` and `scan --help` or `db update --help` print the usage, with these codes and examples, on the standard output and exit `0`.
 

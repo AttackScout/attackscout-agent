@@ -21,10 +21,17 @@ import (
 )
 
 // Online sends package names, versions and ecosystems to the osv.dev API.
+// Judge also sends the identifier of the CVE that "affected" is asked about.
 // Nothing else leaves the machine: no path, host or domain name.
 type Online struct {
 	BaseURL string
 	Client  *http.Client
+}
+
+func (o Online) client() tolerantClient {
+	c := tolerantClient{OSVClient: &osvdevclient.OSVClient{HTTPClient: o.Client, Config: osvdevclient.DefaultConfig(), BaseHostURL: o.BaseURL}}
+	c.Config.UserAgent = UserAgent
+	return c
 }
 
 // Match implements Matcher.
@@ -32,8 +39,7 @@ func (o Online) Match(ctx context.Context, comps []inventory.Component) Result {
 	r := newResult("online")
 	r.unsupported(comps)
 	groups := byEcosystem(comps)
-	c := tolerantClient{OSVClient: &osvdevclient.OSVClient{HTTPClient: o.Client, Config: osvdevclient.DefaultConfig(), BaseHostURL: o.BaseURL}}
-	c.Config.UserAgent = UserAgent
+	c := o.client()
 	var libraries []int
 	var ecos []string
 	for eco, idx := range groups {

@@ -11,8 +11,19 @@ Every release has its own section: the release workflow refuses a tag without on
 
 ## [0.3.3] - 2026-12-31
 
+**Who is concerned:** everyone who relied on the answer "not affected" (exit code `0`) of `affected`, from 0.2.4 to 0.3.2. **It was wrongly given when the tool had only found nothing.** The worst case: `affected CVE-2026-157840` (Linux kernel) answered "not affected" on AlmaLinux 9, whose kernel had no fix, and in every container without a kernel package. Upgrade, run `attackscout-agent db update`, and ask again about the CVEs that matter to you.
+
 ### Fixed
 
+- `affected` wrongly answered "not affected", with exit code `0`, when no source said so. It now needs one: the record of the distribution, or an installed version that has the published fix. The answer names the record. Otherwise it is "unknown", exit code `3`, with the reason and the page or the command of the distribution:
+  - Alpine, Red Hat, AlmaLinux and Rocky Linux publish a CVE only once it is fixed: without an advisory for this number, the answer is unknown;
+  - a number absent from the data (too recent, not public, mistyped) is unknown, on every distribution and for the projects (npm, Composer, PyPI...);
+  - a flaw of the Linux kernel is unknown in a container, without a kernel package, or when the kernel that runs is not an installed package (host, hosting provider, server not restarted after an update). The answer says to look at `uname -r` on the machine that runs it;
+  - a package concerned that comes from another source (PPA, vendor repository), or PHP, Node.js, .NET, nginx or Apache installed without a package, is unknown.
+- `affected` on Rocky Linux now answers "not affected" when the published fix is installed: it always answered "unknown".
+- `scan`: the CVE check could be `pass` on Alpine, Red Hat and AlmaLinux, whose data does not list the CVEs without a fix. It no longer is, and their packages have the `cve_status` `partial`, as on Rocky Linux.
+- `scan` said nothing of the kernel in a container, nor of a server that still runs an older kernel than the one installed. One line now says it, in every format (`no_kernel_package`, `other_kernel` and `kernel_restart` in `cve_gaps`).
+- For a kernel without a fix, the advice was "replace or isolate it". It is now to watch the advisory of the distribution, then to update and restart.
 - Ubuntu 24.04, up to date: `apt` and `libapt-pkg` were announced as packages from another source and not checked, because their maintainer has a Debian address.
 - In a minimal system without root certificates (`debian:12-slim`, `ubuntu:24.04`...), `db update` failed and `affected` answered "unknown" without saying why. Both now say what to install, with the command of the distribution. When the certificates are installed and a proxy replaces the ones of the servers, `db update` says so. The exit codes do not change.
 - `db update`: the 10-minute limit applied to the download of a whole archive, too short for the 1 GB of Ubuntu below about 14 Mbit/s. It now applies to each part of 16 MB.
@@ -20,10 +31,13 @@ Every release has its own section: the release workflow refuses a tag without on
 
 ### Changed
 
+- **Scripts:** `affected` returns `3` in many cases where it returned `0`. Treat `3` as "to check", not as an error of the tool.
+- `affected --online` also sends to osv.dev the identifier of the CVE, to read its record.
 - `db update` takes about 50 seconds instead of 1 min 53 in a new Ubuntu 24.04 container, and 19 seconds instead of 41 on Debian 12 (measured on 30 December 2026 on one fast line; a line slower than about 100 Mbit/s gains less). The archives larger than 32 MB are downloaded through four connections to the same server, then checked against their checksum, and an archive is indexed while the next one is downloaded. The data and the results are the same.
 
 ### Added
 
+- `affected --json`: the fields `reasons` (why the answer is unknown, with `url` and `command`) and `sources` (the records that allow "not affected").
 - `affected --json`: the field `hint`, when the answer is `unknown` because the databases cannot be downloaded.
 - README: an example with CVE-2026-136270 (glibc).
 

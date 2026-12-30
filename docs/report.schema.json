@@ -176,7 +176,10 @@
               "unreadable_records",
               "module_stream",
               "fixed_only",
-              "incomplete_data"
+              "incomplete_data",
+              "no_kernel_package",
+              "other_kernel",
+              "kernel_restart"
             ]
           },
           "ecosystem": {
@@ -195,6 +198,10 @@
               "type": "string"
             },
             "description": "The first packages concerned."
+          },
+          "running_kernel": {
+            "type": "string",
+            "description": "What uname -r prints, when it is known."
           },
           "data_date": {
             "type": "string"

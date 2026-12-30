@@ -124,7 +124,7 @@ func TestAffectedWithoutRootCertificates(t *testing.T) {
 	}
 	// complete data: nothing to download, nothing to say
 	e.noRoots = func() bool { return true }
-	code, out, _ = runT(t, e, "affected", "CVE-2020-0001", "--sysroot", ubuntuRoot, "--db", distroDB(t, "Ubuntu", "Ubuntu", nil))
+	code, out, _ = runT(t, e, "affected", glibcCVE, "--sysroot", rootWith(t, noble, deb("libc6", "glibc", "2.39-0ubuntu8.13"), ""), "--db", distroDB(t, "Ubuntu", "Ubuntu-2026", nil))
 	if code != ExitOK || strings.Contains(out, "root certificates") {
 		t.Errorf("exit %d\n%s", code, out)
 	}

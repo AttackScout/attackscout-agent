@@ -18,10 +18,27 @@ import (
 	"github.com/attackscout/attackscout-agent/internal/vulns"
 )
 
-// ExitUnknown: "affected" could not tell (CVE databases missing).
+// ExitUnknown: "affected" could not tell. It is never an exit code 0: finding
+// nothing is not a proof.
 const ExitUnknown = 3
 
 var reVulnID = regexp.MustCompile(`^(CVE-\d{4}-\d{4,}|GHSA(-[23456789cfghjmpqrvwx]{4}){3}|[A-Z][A-Z0-9]*-[A-Za-z0-9._:-]+)$`)
+
+// matcher finds the components affected, then the source that allows to say
+// that there are none.
+type matcher interface {
+	vulns.Matcher
+	vulns.Judge
+}
+
+// affectedReason is one reason of the answer "unknown", with where to look.
+type affectedReason struct {
+	vulns.Reason
+	Message string `json:"message"`
+	// Command and URL are what the distribution offers to follow this CVE.
+	Command string `json:"command,omitempty"`
+	URL     string `json:"url"`
+}
 
 // affectedMatch is one component affected by the CVE.
 type affectedMatch struct {
@@ -38,8 +55,11 @@ type affectedResult struct {
 	Unchecked []string    `json:"cve_unchecked_ecosystems,omitempty"`
 	Gaps      []vulns.Gap `json:"cve_gaps,omitempty"`
 	// Hint says what to do first when the databases cannot be downloaded.
-	Hint    string          `json:"hint,omitempty"`
-	Matches []affectedMatch `json:"matches"`
+	Hint string `json:"hint,omitempty"`
+	// Reasons say why the answer is "unknown", Sources what allows "not_affected".
+	Reasons []affectedReason `json:"reasons,omitempty"`
+	Sources []vulns.Source   `json:"sources,omitempty"`
+	Matches []affectedMatch  `json:"matches"`
 }
 
 func matchesID(v vulns.Vuln, id string) bool {
@@ -105,7 +125,7 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 	if dbDir == "" {
 		dbDir = vulns.DefaultDir()
 	}
-	var m vulns.Matcher = vulns.Offline{Dir: dbDir, Now: e.now()}
+	var m matcher = vulns.Offline{Dir: dbDir, Now: e.now()}
 	if *online {
 		m = onlineMatcher()
 	}
@@ -118,7 +138,7 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 	checked, incomplete := false, len(rep.Unchecked) > 0
 	for _, g := range rep.Gaps {
 		// a package from elsewhere is listed, but does not hide the answer for the others
-		incomplete = incomplete || g.State() != vulns.StateChecked && g.Code != vulns.GapForeign && g.Code != vulns.GapOrigin
+		incomplete = incomplete || g.Blocks()
 	}
 	for _, it := range rep.Items {
 		checked = checked || it.CVE != vulns.StateNotChecked
@@ -135,7 +155,22 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 	case !checked || incomplete:
 		res.Status, code = "unknown", ExitUnknown
 	default:
+		comps := make([]inventory.Component, 0, len(rep.Items))
+		for _, it := range rep.Items {
+			comps = append(comps, it.Component)
+		}
+		j, err := m.Judge(context.Background(), id, comps, inventory.RunningKernel(*sysroot))
+		if err != nil {
+			j.Reasons = append(j.Reasons, vulns.Reason{Code: vulns.ReasonFailed, Ecosystem: "OSV", Detail: err.Error()})
+		}
+		res.Sources = j.Sources
+		for _, r := range j.Reasons {
+			res.Reasons = append(res.Reasons, explainReason(r, id, *lang))
+		}
 		res.Status = "not_affected"
+		if len(j.Reasons) > 0 || len(j.Sources) == 0 {
+			res.Status, code = "unknown", ExitUnknown
+		}
 	}
 	if res.Status == "unknown" && needsDownload(rep.Gaps) {
 		if hint := certificatesHint(e); !hint.IsZero() {
@@ -172,6 +207,76 @@ func needsDownload(gaps []vulns.Gap) bool {
 	return false
 }
 
+// whereToLook returns the command and the page of a distribution for a CVE.
+func whereToLook(eco, id string) (command, page string) {
+	if !strings.HasPrefix(id, "CVE-") {
+		return "", vulns.AdvisoryURL(id)
+	}
+	switch eco {
+	case "Debian":
+		return "", "https://security-tracker.debian.org/tracker/" + id
+	case "Ubuntu":
+		return "", "https://ubuntu.com/security/" + id
+	case "Alpine":
+		return "", "https://security.alpinelinux.org/vuln/" + id
+	case "Red Hat", "AlmaLinux", "Rocky Linux":
+		// Red Hat follows the CVEs without a fix too; AlmaLinux and Rocky Linux are
+		// built from the same sources
+		return "dnf updateinfo list --all --cve " + id, "https://access.redhat.com/security/cve/" + id
+	}
+	return "", "https://osv.dev/list?q=" + id
+}
+
+func explainReason(r vulns.Reason, id, lang string) affectedReason {
+	name := r.Distro
+	if name == "" {
+		name = r.Ecosystem
+	}
+	args := []any{name}
+	switch r.Code {
+	case vulns.ReasonNotComparable:
+		args = append(args, short(r.Packages))
+	case vulns.ReasonFailed:
+		args = append(args, r.Detail)
+	}
+	msg := i18n.M("reason."+r.Code, args...).Render(lang)
+	if r.NoKernel && r.Code != vulns.ReasonHostKernel {
+		msg += ". " + i18n.M("reason.kernel.maybe").Render(lang)
+	}
+	if r.Kernel != "" {
+		msg += ". " + i18n.M("reason.kernel.running", r.Kernel).Render(lang)
+	}
+	out := affectedReason{Reason: r, Message: msg}
+	out.Command, out.URL = whereToLook(r.Ecosystem, id)
+	return out
+}
+
+// short keeps the first names of a list: a flaw of the kernel of Ubuntu
+// concerns fifty packages.
+func short(names []string) string {
+	const most = 5
+	if len(names) > most {
+		return strings.Join(names[:most], ", ") + "..."
+	}
+	return strings.Join(names, ", ")
+}
+
+// sourceLine says what a source tells of the CVE.
+func sourceLine(s vulns.Source) i18n.Msg {
+	name := s.Distro
+	if name == "" {
+		name = s.Ecosystem
+	}
+	records := short(s.Records)
+	switch {
+	case len(s.Installed) > 0:
+		return i18n.M("affected.src.installed", name, records, short(s.Installed))
+	case len(s.Packages) > 0:
+		return i18n.M("affected.src.absent", name, records, short(s.Packages))
+	}
+	return i18n.M("affected.src.release", name, records)
+}
+
 func writeAffected(w io.Writer, r affectedResult, lang string) {
 	t := func(key string, args ...any) string { return i18n.M(key, args...).Render(lang) }
 	var b strings.Builder
@@ -180,7 +285,14 @@ func writeAffected(w io.Writer, r affectedResult, lang string) {
 		fmt.Fprintln(&b, t("affected.yes", r.ID, len(r.Matches)))
 	case "not_affected":
 		fmt.Fprintln(&b, t("affected.no", r.ID))
+		for _, s := range r.Sources {
+			fmt.Fprintf(&b, "  %s\n", sourceLine(s).Render(lang))
+		}
 	default:
+		if len(r.Reasons) > 0 {
+			writeReasons(&b, r, lang)
+			break
+		}
 		fmt.Fprintln(&b, t("affected.unknown", r.ID))
 		if len(r.Unchecked) > 0 {
 			fmt.Fprintln(&b, t("affected.unchecked", strings.Join(r.Unchecked, ", ")))
@@ -190,6 +302,14 @@ func writeAffected(w io.Writer, r affectedResult, lang string) {
 		}
 	}
 	for _, g := range r.Gaps {
+		switch g.Code {
+		case vulns.GapNoKernel, vulns.GapKernel, vulns.GapRestart:
+			continue // said above when the CVE is one of the kernel
+		case vulns.GapFixedOnly, vulns.GapIncomplete, vulns.GapModules:
+			if len(r.Reasons) > 0 {
+				continue
+			}
+		}
 		fmt.Fprintf(&b, "  ! %s\n", report.GapMessage(g).Render(lang))
 	}
 	for _, m := range r.Matches {
@@ -202,13 +322,7 @@ func writeAffected(w io.Writer, r affectedResult, lang string) {
 		if where != "" {
 			fmt.Fprintf(&b, "      %s\n", t("report.kv", t("affected.where"), where))
 		}
-		fix := t("cve.nofix", c.Name)
-		if m.Vuln.Fixed != "" {
-			fix = t("cve.fix", c.Name, m.Vuln.Fixed)
-		} else if m.Vuln.FixedPro != "" {
-			fix = t("cve.fix.pro", c.Name, m.Vuln.FixedPro)
-		}
-		fmt.Fprintf(&b, "      %s\n", t("report.kv", t("report.fix"), fix))
+		fmt.Fprintf(&b, "      %s\n", t("report.kv", t("report.fix"), scan.Fix(c, m.Vuln).Render(lang)))
 		if m.Vuln.KEV {
 			fmt.Fprintf(&b, "      %s\n", t("affected.kev", m.Vuln.KEVDateAdded))
 		}
@@ -222,4 +336,32 @@ func writeAffected(w io.Writer, r affectedResult, lang string) {
 	fmt.Fprintf(&b, "\n%s\n%s\n", t("report.external"), report.AuditURL)
 	fmt.Fprintf(&b, "%s\n%s\n", t("report.monitor"), report.Monitor(lang))
 	_, _ = io.WriteString(w, b.String())
+}
+
+// writeReasons says why the tool cannot tell, and where to look.
+func writeReasons(b *strings.Builder, r affectedResult, lang string) {
+	t := func(key string, args ...any) string { return i18n.M(key, args...).Render(lang) }
+	fmt.Fprintln(b, t("affected.cannot", r.ID))
+	seen, absent := map[string]bool{}, false
+	for _, x := range r.Reasons {
+		fmt.Fprintf(b, "  - %s\n", x.Message)
+		absent = absent || x.Code == vulns.ReasonNoRecord || x.Code == vulns.ReasonNotPublished
+	}
+	if absent && r.CVEMode == "offline" {
+		fmt.Fprintf(b, "  %s\n", t("affected.refresh"))
+	}
+	for _, x := range r.Reasons {
+		for _, where := range []string{x.Command, x.URL} {
+			if where != "" && !seen[where] {
+				seen[where] = true
+				fmt.Fprintf(b, "  %s\n", t("report.kv", t("affected.check"), where))
+			}
+		}
+	}
+	for _, s := range r.Sources {
+		fmt.Fprintf(b, "  %s\n", sourceLine(s).Render(lang))
+		if s.Distro == "" && len(r.Sources) == 1 {
+			fmt.Fprintf(b, "  %s\n", t("affected.projects"))
+		}
+	}
 }

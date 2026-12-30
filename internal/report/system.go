@@ -33,6 +33,13 @@ func GapMessage(g vulns.Gap) i18n.Msg {
 		return i18n.M(key, name, g.Date)
 	case vulns.GapRecords:
 		return i18n.M(key, name, g.Unreadable, g.Records)
+	case vulns.GapNoKernel:
+		if g.Kernel != "" {
+			return i18n.M(key+".running", name, g.Kernel)
+		}
+		return i18n.M(key, name)
+	case vulns.GapKernel, vulns.GapRestart:
+		return i18n.M(key, name, g.Kernel)
 	case vulns.GapFixedOnly, vulns.GapInventory, vulns.GapIncomplete:
 		return i18n.M(key, name)
 	}

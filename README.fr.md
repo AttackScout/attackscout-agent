@@ -91,7 +91,7 @@ attackscout-agent scan --root /var/www/site --project /srv/app
 # chaque constat expliqué en mots simples (risque, première action, guide)
 attackscout-agent scan --explain --lang fr
 
-# ce serveur est-il concerné par une CVE ? (code 1 si oui, 0 si non, 3 si impossible à dire)
+# ce serveur est-il concerné par une CVE ? (code 1 si oui, 0 si une source dit non, 3 si impossible à dire)
 attackscout-agent affected CVE-2024-4577 --lang fr
 
 # seulement ce qui est nouveau depuis un rapport de référence, seulement les CVE probablement exploitées
@@ -180,6 +180,12 @@ CVE-2026-136270 : CONCERNÉ (2 composant(s))
 
 Le code de sortie est `1` ici, `0` quand le serveur n'est pas concerné, `3` quand l'outil ne peut pas le dire.
 
+« Non concerné » demande une source : la fiche de la distribution (ou de npm, PyPI...) le dit, ou la version installée est hors de la plage que donne cette fiche. La réponse nomme cette fiche. Dans tous les autres cas, la réponse est « inconnu », avec la raison et la page à consulter. C'est normal dans ces cas :
+
+- Alpine, Red Hat, AlmaLinux et Rocky Linux ne publient une CVE qu'une fois corrigée : avant, l'outil ne peut pas savoir si vous êtes touché ;
+- la faille est dans le noyau Linux et vous posez la question depuis un conteneur : le noyau est celui de la machine hôte, posez-la là-bas ;
+- le numéro n'est pas dans les données : trop récent, pas encore public, ou sans rapport avec un paquet de votre distribution.
+
 ## Ce qu'il contrôle
 
 Chaque constat a un identifiant stable, une sévérité (`info`, `low`, `medium`, `high`, `critical`), un message court et un correctif. Chaque contrôle donne un statut : `pass`, `fail`, `not_applicable` ou `not_checked`. Un contrôle qui n'a pas de sens sur un système est `not_applicable` ; un contrôle qui n'a pas pu s'exécuter est `not_checked`. Aucun des deux n'est affiché comme `pass`.
@@ -224,7 +230,7 @@ Il lit les **fichiers** de certificats sur le disque. Il n'ouvre aucune connexio
 
 Commandes : `scan`, `affected CVE-ID` (`--root`, `--project`, `--db`, `--online`, `--json`, `--lang`), `db update` (`--db`, `--ecosystems` ; par défaut npm, Packagist, PyPI, NuGet, Go, RubyGems, Maven et l'écosystème du système), `share status|on|off`, `init github|gitlab` (`--dir`, `--force`, `--stdout`), `badge` (`--report`, `--format markdown|html|url`), `version`, `help`.
 
-Codes de sortie : `0` succès, `1` un constat atteint `--fail-on` (`affected` : le serveur est concerné ; `db update` : une source a échoué), `2` erreur d'usage, `3` `affected` ne peut pas conclure (bases CVE absentes). Référence complète (en anglais) : [command line](docs/command-line-reference.md).
+Codes de sortie : `0` succès, `1` un constat atteint `--fail-on` (`affected` : le serveur est concerné ; `db update` : une source a échoué), `2` erreur d'usage, `3` `affected` ne peut pas conclure (aucune source n'exclut la CVE : rien de publié par la distribution, noyau de la machine hôte, bases absentes ou trop vieilles...). Dans un script, traitez `3` comme « à vérifier », jamais comme « non concerné ». Référence complète (en anglais) : [command line](docs/command-line-reference.md).
 
 ## Utilisation en CI
 
@@ -267,7 +273,7 @@ Sur un serveur, la même commande fonctionne depuis cron ou un script de déploi
 Deux commandes explicites utilisent le réseau, et elles seules :
 
 - `attackscout-agent db update` télécharge les archives OSV (`all.zip`) de chaque écosystème depuis `https://osv-vulnerabilities.storage.googleapis.com`, la liste KEV depuis `https://www.cisa.gov`, les scores EPSS de FIRST depuis `https://epss.empiricalsecurity.com` et les données de `https://endoflife.date`, dans le répertoire de cache de l'utilisateur (`--db` pour le changer). Rien sur votre serveur n'est envoyé.
-- `attackscout-agent scan --online` envoie à `https://api.osv.dev` le **nom, la version et l'écosystème** de chaque paquet, puis récupère le détail des vulnérabilités correspondantes par leur identifiant. Aucun chemin, nom de fichier, nom de machine ni nom de domaine n'est envoyé. Les paquets npm locaux (liens `file:`) ne sont pas envoyés.
+- `attackscout-agent scan --online` envoie à `https://api.osv.dev` le **nom, la version et l'écosystème** de chaque paquet, puis récupère le détail des vulnérabilités correspondantes par leur identifiant. `affected --online` envoie aussi l'identifiant de la CVE demandée. Aucun chemin, nom de fichier, nom de machine ni nom de domaine n'est envoyé. Les paquets npm locaux (liens `file:`) ne sont pas envoyés.
 
 Chaque requête nomme l'outil dans son en-tête `User-Agent`, et rien d'autre : `attackscout-agent/<version> (+https://github.com/AttackScout/attackscout-agent)`. Les exploitants de ces serveurs, et AttackScout pour les statistiques anonymes ci-dessous, savent ainsi quelles versions sont utilisées. Aucun autre identifiant, aucune télémétrie cachée. `badge` et `init` n'utilisent pas le réseau : le badge est une adresse d'image statique calculée sur place, le fichier de CI vient d'un modèle inclus dans le binaire.
 
@@ -291,7 +297,7 @@ Comment c'est garanti : `nonetwork_test.go` analyse chaque fichier source et seu
 
 ### Suis-je concerné par cette CVE ?
 
-`attackscout-agent affected CVE-2024-4577` analyse le serveur et répond en une ligne : concerné (avec le composant, la version, l'endroit où il a été trouvé et la version corrigée), non concerné, ou inconnu quand les bases CVE manquent. Les codes de sortie `1`, `0` et `3` le rendent utilisable dans un script ou un outil de flotte (Ansible, boucle SSH).
+`attackscout-agent affected CVE-2024-4577` analyse le serveur et répond en une ligne : concerné (avec le composant, la version, l'endroit où il a été trouvé et la version corrigée), non concerné (avec la fiche qui le dit), ou inconnu (avec la raison et la page à consulter). Les codes de sortie `1`, `0` et `3` le rendent utilisable dans un script ou un outil de flotte (Ansible, boucle SSH).
 
 ### Comment vérifier la sécurité de mon site web depuis le serveur ?
 
@@ -340,7 +346,9 @@ Cet outil voit l'intérieur de votre serveur. Il ne voit pas ce que voit un visi
 ## Limites
 
 - Paquets système : Ubuntu, Debian, Alpine, Red Hat Enterprise Linux, Rocky Linux et AlmaLinux. Sur toute autre distribution (Fedora, SUSE, Arch, Amazon Linux...), le rapport dit que leurs CVE ne sont pas vérifiées. Ce qui a été comparé aux suivis officiels, et ce qui reste non prouvé : [profondeur des CVE](docs/cve-scanning-depth.md#how-far-the-results-were-verified).
-- Alpine, Red Hat, Rocky Linux et AlmaLinux publient une CVE une fois corrigée : l'outil y trouve les mises à jour manquantes, pas les CVE encore sans correctif.
+- Alpine, Red Hat, Rocky Linux et AlmaLinux publient une CVE une fois corrigée : l'outil y trouve les mises à jour manquantes, pas les CVE encore sans correctif. `scan` n'y affiche jamais « ok » pour le contrôle des CVE, et `affected` répond « inconnu » pour une CVE sans correctif publié. Quand un correctif est publié, la réponse porte sur les paquets que l'avis nomme : un autre paquet qui a la même faille attend peut-être encore le sien.
+- Noyau Linux : l'outil lit les paquets installés et `/proc/sys/kernel/osrelease` (ce qu'affiche `uname -r`). Dans un conteneur, ou avec un noyau fourni par l'hébergeur, il dit que le noyau n'est pas vérifié. Les correctifs à chaud (Livepatch, kpatch) ne sont pas vus : une CVE qu'ils corrigent reste signalée.
+- `affected` ne sait pas relier à la CVE un paquet venu d'une autre source quand son nom diffère de celui de la distribution (`docker-ce` et `docker.io`) : il le liste comme « non vérifié » à côté de la réponse.
 - Pour les langages, la comparaison des versions est faite par osv-scalibr : SemVer pour npm, règles Composer pour Packagist, PEP 440 pour PyPI, règles NuGet et Go. Les noms de branches Composer (`dev-main`) ne sont pas comparables.
 - Une contrainte (`requests>=2.20`, référence `.csproj`, Terraform `~> 5.0`) est remplacée par sa plus petite version : certitude `medium`.
 - `vendor/composer/installed.json` n'est pas lu : `composer.lock` l'est.
