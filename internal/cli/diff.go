@@ -141,7 +141,7 @@ func writeDiffText(w io.Writer, d report.Diff, t map[string]string, files []stri
 				continue
 			}
 			if f.Path != "" {
-				fmt.Fprintf(&b, "      "+t["found"]+"\n", f.Path)
+				fmt.Fprintf(&b, "      "+t["found"]+"\n", i18n.Printable(f.Path))
 			}
 			switch {
 			case f.Fix != "":
@@ -163,12 +163,6 @@ func writeDiffText(w io.Writer, d report.Diff, t map[string]string, files []stri
 	_, _ = io.WriteString(w, b.String())
 }
 
-// mdCell keeps a table cell on one line and its pipes literal.
-func mdCell(s string) string {
-	s = strings.ReplaceAll(s, "|", `\|`)
-	return strings.Join(strings.Fields(s), " ")
-}
-
 // writeDiffMarkdown prints a summary ready for a pull request comment.
 func writeDiffMarkdown(w io.Writer, d report.Diff, t map[string]string) {
 	var b strings.Builder
@@ -180,9 +174,9 @@ func writeDiffMarkdown(w io.Writer, d report.Diff, t map[string]string) {
 		row := func(state string, f report.SavedFinding) {
 			where := ""
 			if f.Path != "" {
-				where = "`" + strings.ReplaceAll(mdCell(f.Path), "`", "'") + "`"
+				where = "`" + strings.ReplaceAll(report.MDCell(f.Path), "`", "'") + "`"
 			}
-			fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", state, f.Severity, mdCell(diffWhat(f)), where)
+			fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", state, f.Severity, report.MDCell(report.MDText(diffWhat(f))), where)
 		}
 		for _, f := range d.New {
 			row("**"+t["md.new"]+"**", f)

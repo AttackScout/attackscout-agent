@@ -24,8 +24,12 @@ const maxMarkdownRows = 50
 // MDCell keeps a table cell on one line and its pipes literal.
 func MDCell(s string) string {
 	s = strings.ReplaceAll(s, "|", `\|`)
-	return strings.Join(strings.Fields(s), " ")
+	return i18n.Printable(strings.Join(strings.Fields(s), " "))
 }
+
+// MDText keeps the text of a finding from becoming a link or an image: it
+// quotes names of files that anybody may have chosen.
+func MDText(s string) string { return strings.NewReplacer("[", `\[`, "<", "&lt;").Replace(s) }
 
 // mdCode puts a path in a code span that cannot be broken by a backtick.
 func mdCode(s string) string {
@@ -83,7 +87,7 @@ func Markdown(w io.Writer, r scan.Report, version, lang string, auditLink bool) 
 			if f.Severity >= scan.High {
 				sev = "**" + sev + "**"
 			}
-			what := f.Title.Render(lang)
+			what := MDText(f.Title.Render(lang))
 			if f.Vuln != nil && f.Vuln.URL != "" {
 				what += " ([" + MDCell(f.Vuln.ID) + "](" + f.Vuln.URL + "))"
 			}

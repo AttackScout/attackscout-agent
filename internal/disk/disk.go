@@ -15,7 +15,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 
@@ -68,17 +67,8 @@ func (u Unread) Reason() i18n.Msg {
 // Message is "path: reason".
 func (u Unread) Message() i18n.Msg { return i18n.M("unread.line", Printable(u.Path), u.Reason()) }
 
-// Printable escapes the control characters: a file name may hold the codes
-// that erase the lines of a terminal.
-func Printable(s string) string {
-	for _, r := range s {
-		if !strconv.IsPrint(r) || r == '\uFFFD' {
-			q := strconv.Quote(s)
-			return q[1 : len(q)-1]
-		}
-	}
-	return s
-}
+// Printable escapes the control characters, see i18n.Printable.
+func Printable(s string) string { return i18n.Printable(s) }
 
 // Log collects what was not read. A nil Log ignores everything.
 type Log struct {

@@ -148,7 +148,7 @@ func TextWith(w io.Writer, r scan.Report, version, lang string, o TextOptions) e
 			if eco == "" {
 				eco = "-"
 			}
-			fmt.Fprintf(&b, "  %-18s %-32s %-14s %-9s %-20s %s\n", it.Kind, it.Name, ver, eco,
+			fmt.Fprintf(&b, "  %-18s %-32s %-14s %-9s %-20s %s\n", it.Kind, i18n.Printable(it.Name), i18n.Printable(ver), eco,
 				t("report.kv", t("report.certainty"), t("certainty."+it.Certainty())), cveLabel(it, lang))
 			if loc := location(it.Component, lang); loc != "" {
 				fmt.Fprintf(&b, "      %s\n", loc)
@@ -177,7 +177,7 @@ func TextWith(w io.Writer, r scan.Report, version, lang string, o TextOptions) e
 		f := *en.finding
 		fmt.Fprintf(&b, "  [%s] %s: %s\n", t("sev."+f.Severity.String()), f.ID, f.Title.Render(lang))
 		if f.Path != "" {
-			fmt.Fprintf(&b, "      %s\n", f.Path)
+			fmt.Fprintf(&b, "      %s\n", i18n.Printable(f.Path))
 		}
 		if f.Component != nil {
 			if loc := location(*f.Component, lang); loc != "" {
