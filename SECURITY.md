@@ -21,4 +21,4 @@ Only the latest release gets fixes. The [changelog](CHANGELOG.md) says, for each
 
 ## What the tool does with its rights
 
-It reads files and never changes the ones of the site. Run as root, it sees more and trusts less: it refuses a CVE database that another account can change, never opens a named pipe or a device, and does not follow a dependency file out of the directory given. It still runs a few local programs found in the `PATH` (`php -v`, `node --version`, `nginx -v`...): run it as root only with a `PATH` whose directories belong to root.
+It reads files and never changes the ones of the site. Run as root, it sees more and trusts less: it refuses a CVE database that another account can change, never opens a named pipe or a device, and does not follow a dependency file out of the directories that it reads (the ones you give, the sites of the nginx or Apache configuration, and the project above a `public` directory). It still runs a few local programs found in the `PATH` (`php -v`, `node --version`, `nginx -v`...): run it as root only with a `PATH` whose directories belong to root.

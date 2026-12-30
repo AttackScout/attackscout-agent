@@ -14,8 +14,12 @@ Cet outil vérifie un site web depuis l'intérieur de son serveur. Il complète 
 [![Docker Hub](https://img.shields.io/docker/v/attackscout/agent?sort=semver&label=docker%20hub)](https://hub.docker.com/r/attackscout/agent)
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/install.sh | sh && attackscout-agent db update && attackscout-agent scan --explain --lang fr
+curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/install.sh | sh
+attackscout-agent db update
+attackscout-agent scan --explain --lang fr
 ```
+
+Sans droits d'administrateur, le script installe dans `~/.local/bin` et dit s'il faut ajouter ce dossier à votre `PATH`.
 
 ![attackscout-agent scan --explain sur un site WordPress de test](docs/demo.svg)
 
@@ -29,7 +33,7 @@ curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/
 
 > **Utilisateurs d'Ubuntu avec la 0.3.1 ou une version antérieure :** ces versions annonçaient « aucune CVE connue » pour tous les paquets Ubuntu, ce qui était faux. Passez à la 0.3.3, lancez `attackscout-agent db update` et refaites l'analyse ([journal des versions](CHANGELOG.md)).
 >
-> **Tout le monde, jusqu'à la 0.3.2 :** `affected` pouvait répondre « non concerné », et `scan` « ok », quand un fichier ou un dossier n'avait pas pu être lu. La 0.3.3 dit « inconnu » ou « partiel », et nomme l'endroit. Reposez la question pour les CVE qui comptent pour vous.
+> **Tout le monde, jusqu'à la 0.3.2 :** `affected` pouvait répondre « non concerné », et `scan` « ok », pour quelque chose que l'outil n'avait pas regardé : un fichier impossible à lire, un WordPress téléchargé sur wordpress.org, un projet Laravel au-dessus de son dossier `public`, des fichiers `.jar`... La 0.3.3 le lit, ou dit « inconnu » ou « partiel » et nomme l'endroit. Reposez la question pour les CVE qui comptent pour vous.
 
 ## Sommaire
 
@@ -191,7 +195,10 @@ Le code de sortie est `1` ici, `0` quand le serveur n'est pas concerné, `3` qua
 - la faille est dans le noyau Linux et vous posez la question depuis un conteneur : le noyau est celui de la machine hôte, posez-la là-bas ;
 - le numéro n'est pas dans les données : trop récent, pas encore public, ou sans rapport avec un paquet de votre distribution ;
 - un fichier ou un dossier n'a pas pu être lu : interdit, coupé, trop gros, tube nommé, lien vers un autre endroit, `--project` mal tapé. La réponse le nomme ;
-- la CVE concerne une bibliothèque, et un fichier du projet ne cite pas tous les paquets (`pom.xml`, `requirements.txt` sans `==`, `node_modules` sans fichier de verrouillage), ou aucun projet n'a été lu.
+- le logiciel a été installé sans paquet de la distribution : WordPress téléchargé sur wordpress.org, PHP dans les images Docker officielles, autre dépôt ;
+- la CVE concerne une bibliothèque, et un fichier du projet ne cite pas tous les paquets (`pom.xml`, `requirements.txt` sans `==`, `package.json` ou `node_modules` sans fichier de verrouillage, fichiers `.jar`), ou aucun projet de ce langage n'a été lu.
+
+« Non concerné » porte sur ce que l'outil a lu : les paquets du système, et les projets trouvés ou indiqués avec `--project`. Un programme copié à la main (dans `/opt`, par exemple) n'est pas vu.
 
 ## Ce qu'il contrôle
 
@@ -214,7 +221,7 @@ Il lit les **fichiers** de certificats sur le disque. Il n'ouvre aucune connexio
 
 | Option | Rôle |
 |---|---|
-| `--root DIR` | Racine web. Par défaut : celle de la configuration nginx / Apache, puis `/var/www/html`, `/srv/www`, `/usr/share/nginx/html`, `/var/www` (`C:\inetpub\wwwroot` sous Windows), puis le répertoire courant s'il ressemble à un site |
+| `--root DIR` | Racine web. Par défaut : celle de la configuration nginx / Apache, puis `/var/www/html`, `/srv/www`, `/usr/share/nginx/html`, `/var/www` (`C:\inetpub\wwwroot` sous Windows), puis le répertoire courant s'il ressemble à un site. Les paquets des autres sites de la configuration sont lus aussi, et ceux du projet situé au-dessus d'un dossier `public`, `web`, `pub`... |
 | `--project DIR` | Répertoire supplémentaire avec des fichiers de verrouillage ou Terraform (répétable) |
 | `--nginx DIR` | Configuration nginx. Par défaut : `/etc/nginx`, `/usr/local/etc/nginx`, `/opt/homebrew/etc/nginx` (`C:\nginx\conf`) |
 | `--apache DIR` | Configuration Apache. Par défaut : `/etc/apache2`, `/etc/httpd`, `/usr/local/etc/httpd`, `/opt/homebrew/etc/httpd` (`C:\Apache24\conf`) |
@@ -360,7 +367,9 @@ Cet outil voit l'intérieur de votre serveur. Il ne voit pas ce que voit un visi
 - Une contrainte (`requests>=2.20`, référence `.csproj`, Terraform `~> 5.0`) est remplacée par sa plus petite version : certitude `medium`.
 - `vendor/composer/installed.json` et le contenu de `node_modules` ne sont pas lus : `composer.lock`, `package-lock.json`, `yarn.lock` et `pnpm-lock.yaml` le sont. Sans eux, et avec les formats que l'outil ne lit pas (`bun.lock`, `uv.lock`, `Pipfile.lock`, Gradle...), le rapport dit quels paquets sont laissés de côté.
 - `pom.xml`, `.csproj` et un `requirements.txt` dont les versions ne sont pas toutes fixées ne citent pas les dépendances indirectes : le rapport le dit, et `affected` répond « inconnu » quand la CVE concerne ce langage.
-- Les liens sont suivis dans le dossier donné, pas au-dehors : indiquez l'autre endroit avec `--project`. Le rapport cite les liens laissés de côté.
+- Ce qui est copié à la main n'est pas vu : un programme dans `/opt`, une bibliothèque dans un programme compilé, un `jquery.min.js`. Les fichiers `.jar`, les programmes .NET publiés (`*.deps.json`) et les environnements Python ne sont pas ouverts : le rapport le dit.
+- Un seul site est contrôlé pour les fichiers exposés, les pages phpinfo, les droits et `wp-config.php` : celui de `--root`, ou le premier de la configuration nginx ou Apache. Le rapport nomme les autres, et ces contrôles sont alors `partial` : lancez `scan --root` pour chacun.
+- Les liens sont suivis dans le dossier donné, pas au-dehors : indiquez l'autre endroit avec `--project` pour ses paquets, avec `--root` pour les autres contrôles. Le rapport cite les liens laissés de côté.
 - OSV ne couvre ni les extensions et thèmes WordPress, ni les extensions Joomla, ni les numéros de version de PHP, nginx et Apache : ils ne sont contrôlés que pour la fin de vie, et signalés « CVE non vérifiées ». Les versions de PHP, nginx et Apache fournies par la distribution sont vérifiées via leur paquet dpkg / rpm / apk.
 - Terraform et OpenTofu : les versions sont listées, la configuration n'est pas analysée. [tfsec](https://github.com/aquasecurity/tfsec) et [Checkov](https://github.com/bridgecrewio/checkov) le font.
 - Sans `db update`, la table de fin de vie est aussi récente que la version que vous utilisez.

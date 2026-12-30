@@ -74,11 +74,11 @@ Everything else is "unknown", exit code `3`, with the reasons and where to look 
 | `no_kernel_package` | The flaw is in the Linux kernel, and no kernel package is installed: the kernel is the one of the host (container) or of the hosting provider. Ask there, `uname -r` gives its version |
 | `other_kernel` | The flaw is in the Linux kernel, and the one that runs is none of the installed packages: kernel of the host, or server not restarted after an update |
 | `unknown_kernel` | The flaw is in the Linux kernel, and nothing says which one runs (another `--sysroot` than `/`) |
-| `not_comparable` | A package concerned comes from another source, from another module stream, or was installed without a package (PHP in the official Docker images) |
+| `not_comparable` | A package concerned comes from another source, from another module stream, or was installed without a package (WordPress downloaded from wordpress.org, PHP in the official Docker images) |
 | `advisories_only` | `--online` only: osv.dev cannot be asked which advisory of Red Hat, AlmaLinux or Rocky Linux names a CVE. Use the local database |
 | `lookup_failed` | The data could not be read |
-| `incomplete_list` | The CVE concerns a package of this language, and a file of the projects does not list them all (`packages` names the file): `pom.xml`, `.csproj` or `requirements.txt` without the indirect dependencies, `node_modules` or `vendor` without a lockfile, format not read |
-| `no_project` | The CVE concerns a library, and no directory was read: use `--project` or `--root` |
+| `incomplete_list` | The CVE concerns a package of this language, and a file of the projects does not list them all (`packages` names the file): `pom.xml`, `.csproj` or `requirements.txt` without the indirect dependencies, `package.json` (and the like), `node_modules`, `vendor` or a Python environment without a lockfile, `.jar` files, published .NET programs, format not read |
+| `no_project` | The CVE concerns a library, and no project of its language was found: name its directory with `--project` or `--root` |
 
 Without `reasons`, something could not be read (`read_errors` in JSON names each file or directory, and `cve_gaps` has the reason `unread_files`), the databases are missing, refused, more than 7 days old or partly unreadable, or the distribution is not covered: see `cve_gaps`, and run `db update` (or use `--online`).
 

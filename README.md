@@ -14,8 +14,12 @@ This tool checks a website from inside its server. It complements [AttackScout](
 [Français](README.fr.md) | [Documentation](docs/index.md) | **[How deep the CVE scan goes, and what was verified](docs/cve-scanning-depth.md)** | [Changelog](CHANGELOG.md) | [Security policy](SECURITY.md)
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/install.sh | sh && attackscout-agent db update && attackscout-agent scan --explain
+curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/install.sh | sh
+attackscout-agent db update
+attackscout-agent scan --explain
 ```
+
+Without administrator rights, the script installs in `~/.local/bin` and says whether you must add that directory to your `PATH`.
 
 ![attackscout-agent scan --explain on a test WordPress site](docs/demo.svg)
 
@@ -29,7 +33,7 @@ curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/
 
 > **Ubuntu users of 0.3.1 and earlier:** these versions said "no known CVE" for every Ubuntu package, which was false. Upgrade to 0.3.3, run `attackscout-agent db update` and scan again ([changelog](CHANGELOG.md)).
 >
-> **Everyone, up to 0.3.2:** `affected` could say "not affected", and `scan` could say "pass", when a file or a directory could not be read. 0.3.3 says "unknown" or "partial", and names the place. Ask again about the CVEs that matter to you.
+> **Everyone, up to 0.3.2:** `affected` could say "not affected", and `scan` could say "pass", for something that the tool had not looked at: a file that it could not read, WordPress downloaded from wordpress.org, a Laravel project above its `public` directory, `.jar` files... 0.3.3 reads it, or says "unknown" or "partial" and names the place. Ask again about the CVEs that matter to you.
 
 ## Contents
 
@@ -194,7 +198,10 @@ The exit code is `1` here, `0` when the server is not affected, `3` when the too
 - the flaw is in the Linux kernel and you ask from a container: the kernel is the one of the host machine, ask there;
 - the number is not in the data: too recent, not public yet, or without any package of your distribution;
 - a file or a directory could not be read: forbidden, cut short, too large, named pipe, link to another place, mistyped `--project`. The answer names it;
-- the CVE is about a library, and a file of the project does not list every package (`pom.xml`, `requirements.txt` without `==`, `node_modules` without a lockfile), or no project was read.
+- the software was installed without a package of the distribution: WordPress downloaded from wordpress.org, PHP in the official Docker images, another repository;
+- the CVE is about a library, and a file of the project does not list every package (`pom.xml`, `requirements.txt` without `==`, `package.json` or `node_modules` without a lockfile, `.jar` files), or no project of this language was read.
+
+"Not affected" is about what the tool read: the packages of the system, and the projects found or named with `--project`. A program copied by hand (in `/opt`, for example) is not seen.
 
 ## What it checks
 
@@ -217,7 +224,7 @@ It reads certificate **files** on disk. It does not open a connection to your si
 
 | Flag | Meaning |
 |---|---|
-| `--root DIR` | Web root. Default: from the nginx / Apache configuration, then `/var/www/html`, `/srv/www`, `/usr/share/nginx/html`, `/var/www` (`C:\inetpub\wwwroot` on Windows), then the current directory if it looks like a site |
+| `--root DIR` | Web root. Default: from the nginx / Apache configuration, then `/var/www/html`, `/srv/www`, `/usr/share/nginx/html`, `/var/www` (`C:\inetpub\wwwroot` on Windows), then the current directory if it looks like a site. The packages of the other sites of the configuration are read too, and the ones of the project above a `public`, `web`, `pub`... directory |
 | `--project DIR` | Extra directory with lockfiles or Terraform files (repeatable) |
 | `--nginx DIR` | nginx configuration. Default: `/etc/nginx`, `/usr/local/etc/nginx`, `/opt/homebrew/etc/nginx` (`C:\nginx\conf`) |
 | `--apache DIR` | Apache configuration. Default: `/etc/apache2`, `/etc/httpd`, `/usr/local/etc/httpd`, `/opt/homebrew/etc/httpd` (`C:\Apache24\conf`) |
@@ -277,7 +284,7 @@ On a server, the same command works from cron or a deployment hook.
 
 ## Docker
 
-Keywords: website-security, dmarc, ssl-checker, security-audit. The image is a static binary on Alpine (linux/amd64 and linux/arm64), runs as an unprivileged user and scans `/src` by default. It is published on Docker Hub (`attackscout/agent`) and on GHCR (`ghcr.io/attackscout/attackscout-agent`) at every release, with the tags `X.Y.Z`, `X.Y` and `latest`.
+The image is a static binary on Alpine (linux/amd64 and linux/arm64), runs as an unprivileged user and scans `/src` by default. It is published on Docker Hub (`attackscout/agent`) and on GHCR (`ghcr.io/attackscout/attackscout-agent`) at every release, with the tags `X.Y.Z`, `X.Y` and `latest`.
 
 ```sh
 # website security audit of the current directory (read-only mount)
@@ -386,7 +393,9 @@ This tool sees the inside of your server. It cannot see what a visitor or a scan
 - A constraint (`requests>=2.20`, `.csproj` reference, Terraform `~> 5.0`) is replaced by its smallest version: certainty `medium`.
 - `vendor/composer/installed.json` and the content of `node_modules` are not read: `composer.lock`, `package-lock.json`, `yarn.lock` and `pnpm-lock.yaml` are. Without them, and with the formats that the tool does not read (`bun.lock`, `uv.lock`, `Pipfile.lock`, Gradle...), the report says which packages were left out.
 - `pom.xml`, `.csproj` and a `requirements.txt` that is not fully pinned do not list the indirect dependencies: the report says so, and `affected` answers "unknown" when the CVE concerns that language.
-- Links are followed inside the directory given, not out of it: name the other place with `--project`. The report lists the links left aside.
+- What is copied by hand is not seen: a program in `/opt`, a library inside a compiled program, a `jquery.min.js`. `.jar` files, published .NET programs (`*.deps.json`) and Python environments are not opened: the report says so.
+- One site is checked for exposed files, phpinfo pages, permissions and `wp-config.php`: the one given with `--root`, or the first of the nginx or Apache configuration. The report names the others, and these checks are then `partial`: run `scan --root` for each.
+- Links are followed inside the directory given, not out of it: name the other place with `--project` for its packages, with `--root` for the other checks. The report lists the links left aside.
 - OSV does not cover WordPress plugins and themes, Joomla extensions or the PHP, nginx and Apache version numbers: those are checked for end of life only, and reported as "CVEs not checked". Distribution builds of PHP, nginx and Apache are matched through their dpkg / rpm / apk package.
 - Terraform and OpenTofu: versions are listed, the configuration is not analysed. [tfsec](https://github.com/aquasecurity/tfsec) and [Checkov](https://github.com/bridgecrewio/checkov) do that.
 - Without `db update`, the end-of-life table is as fresh as the release you run.

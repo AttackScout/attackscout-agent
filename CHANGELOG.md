@@ -21,7 +21,7 @@ Every release has its own section: the release workflow refuses a tag without on
 
 ### Security
 
-- **A database planted by another account.** Without `HOME`, the usual case of a systemd service, the CVE database was read in `/tmp/attackscout-agent`, where any account of the machine can write: it could make a scan run by root answer "not affected". The temporary directory is no longer used: root reads `/var/cache/attackscout-agent`, any other account must name a directory with `--db`. Root now refuses a database that another account can change. The answer to the question on anonymous statistics was read in the same place, and no longer is.
+- **A database planted by another account.** Without `HOME`, the usual case of a systemd service, the CVE database was read in `/tmp/attackscout-agent`, where any account of the machine can write: it could make a scan run by root answer "not affected". The temporary directory is no longer used: root reads `/var/cache/attackscout-agent`, any other account must name a directory with `--db`. Root now refuses a database that another account, or a group, can change. The answer to the question on anonymous statistics was read in the same place, and no longer is.
 - **A file of the site could stop the tool for ever.** A named pipe called by a `requirements.txt` (`-r pipe`), or in the place of a plugin file, was opened and never answered. Only regular files are opened now; reading a file stops after one minute, a directory after five, and a local command (`php -v`...) after ten seconds.
 - A `requirements.txt` could include, through a link, a file outside of the project, whose lines then appeared in the report as dependencies. The links that leave the directory are no longer followed.
 - Built with Go 1.27.5 instead of 1.26.3, and with up-to-date modules: with the previous ones, `govulncheck` found 29 known vulnerabilities that the code reaches; it finds none now. The CI checks it on every change.
@@ -30,6 +30,16 @@ Every release has its own section: the release workflow refuses a tag without on
 ### Fixed
 
 - `affected` answered "not affected", and `scan` showed `pass`, when a file or a directory could not be read: forbidden, cut short, malformed, larger than 64 MB, more than 8 levels deep, or `--project` and `--root` that do not exist. `affected` now answers "unknown", exit code `3`, with the name of the file; the checks of `scan` are `partial`, or `not_checked` when the web root itself cannot be read.
+- `affected` answered "not affected" for software that was there, and that no package of the distribution holds. It is now read, or the answer is "unknown" with its place:
+  - WordPress downloaded from wordpress.org (Drupal 7 and Joomla too), because the package `wordpress` of Debian or Ubuntu was not installed;
+  - the project above the web root (Laravel, Symfony, Magento: `public`, `web`, `pub`...), and the other sites of the nginx or Apache configuration: their packages are now read;
+  - `.jar`, `.war` and `.ear` files, published .NET programs, Python environments, the `vendor` directory of a module next to the `composer.lock` of the site;
+  - a `package.json`, `composer.json`, `Gemfile`, `Pipfile`, `pyproject.toml` or `setup.py` without a lockfile;
+  - a library of a language that the tool met nowhere, when you did not name the directories.
+- A link of the web root to another place made the checks of exposed files `partial`, then `pass` once that place was named with `--project`, although it was never searched. It stays `partial`: use `--root` for it.
+- With several sites in the nginx or Apache configuration, the checks of exposed files, permissions and `wp-config.php` cover the first one: they are now `partial`, and the report names the others.
+- A file name, or the name of a plugin, could erase lines of the report in a terminal, add a false one, or become a link in the Markdown report.
+- A new WordPress had 70 false alarms: the tools that built its default themes, listed in their `package-lock.json` and never installed.
 - What could not be read was only in the JSON report. It is now in the text, Markdown and SARIF reports too.
 - A directory given with `--root` or `--project` that is a link (`/var/www/site` to `releases/42`) was not entered at all, and every check passed.
 - npm: a package written without `resolved` in `package-lock.json` (packages bundled inside another one, or npm set to leave it out) was taken for a part of the project, and its CVEs were never reported.
