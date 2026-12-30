@@ -16,7 +16,7 @@ Every release has its own section: the release workflow refuses a tag without on
 ### Fixed
 
 - `affected` wrongly answered "not affected", with exit code `0`, when no source said so. It now needs one: the record of the distribution, or an installed version that has the published fix. The answer names the record. Otherwise it is "unknown", exit code `3`, with the reason and the page or the command of the distribution:
-  - Alpine, Red Hat, AlmaLinux and Rocky Linux publish a CVE only once it is fixed: without an advisory for this number, the answer is unknown;
+  - Alpine, Red Hat, AlmaLinux and Rocky Linux publish a CVE only once it is fixed: without an advisory for this number, the answer is unknown (Rocky Linux already said so, but blamed the database);
   - a number absent from the data (too recent, not public, mistyped) is unknown, on every distribution and for the projects (npm, Composer, PyPI...);
   - a flaw of the Linux kernel is unknown in a container, without a kernel package, or when the kernel that runs is not an installed package (host, hosting provider, server not restarted after an update). The answer says to look at `uname -r` on the machine that runs it;
   - a package concerned that comes from another source (PPA, vendor repository), or PHP, Node.js, .NET, nginx or Apache installed without a package, is unknown.

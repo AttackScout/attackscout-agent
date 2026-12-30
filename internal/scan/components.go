@@ -306,11 +306,12 @@ func kernelGap(items []Item, running string) (vulns.Gap, bool) {
 
 // noFix is the advice for a CVE without a fixed version: nobody replaces a
 // kernel.
-func noFix(name string) i18n.Msg {
-	if inventory.IsKernel(name) || inventory.IsKernelImage(name) {
-		return i18n.M("cve.nofix.kernel", name)
+func noFix(c inventory.Component) i18n.Msg {
+	source := c.SourceName()
+	if c.Kind == inventory.KindSystemPackage && (inventory.IsKernel(c.Name) || inventory.IsKernelImage(c.Name) || source == "linux" || source == "kernel") {
+		return i18n.M("cve.nofix.kernel", c.Name)
 	}
-	return i18n.M("cve.nofix", name)
+	return i18n.M("cve.nofix", c.Name)
 }
 
 // Fix is the advice of a vulnerable component.
@@ -321,7 +322,7 @@ func Fix(c inventory.Component, v vulns.Vuln) i18n.Msg {
 	case v.FixedPro != "":
 		return i18n.M("cve.fix.pro", c.Name, v.FixedPro)
 	}
-	return noFix(c.Name)
+	return noFix(c)
 }
 
 // ExploitedUnfixed adds a finding for each CVE exploited in the wild that

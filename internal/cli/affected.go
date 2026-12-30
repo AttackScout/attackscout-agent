@@ -293,7 +293,11 @@ func writeAffected(w io.Writer, r affectedResult, lang string) {
 			writeReasons(&b, r, lang)
 			break
 		}
-		fmt.Fprintln(&b, t("affected.unknown", r.ID))
+		head := "affected.unknown"
+		if len(r.Gaps) > 0 && !needsDownload(r.Gaps) {
+			head = "affected.cannot" // a download would not help: the lines below say why
+		}
+		fmt.Fprintln(&b, t(head, r.ID))
 		if len(r.Unchecked) > 0 {
 			fmt.Fprintln(&b, t("affected.unchecked", strings.Join(r.Unchecked, ", ")))
 		}
@@ -305,7 +309,7 @@ func writeAffected(w io.Writer, r affectedResult, lang string) {
 		switch g.Code {
 		case vulns.GapNoKernel, vulns.GapKernel, vulns.GapRestart:
 			continue // said above when the CVE is one of the kernel
-		case vulns.GapFixedOnly, vulns.GapIncomplete, vulns.GapModules:
+		case vulns.GapFixedOnly, vulns.GapModules, vulns.GapOrigin:
 			if len(r.Reasons) > 0 {
 				continue
 			}

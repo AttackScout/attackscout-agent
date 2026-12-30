@@ -97,6 +97,7 @@ func TestAffectedNeedsASource(t *testing.T) {
 		{"Debian, container", debian12, newLibc, wsl, debianDB, kernelCVE, ExitUnknown, "uname -r", "not affected"},
 		{"Debian, container, the kernel that runs", debian12, newLibc, wsl, debianDB, kernelCVE, ExitUnknown, wsl, "db update"},
 		{"Debian, kernel without a fix", debian12, image("6.1.0-50", "6.1.195-1"), "6.1.0-50-amd64", debianDB, kernelCVE, ExitFindings, "restart", "isolate"},
+		{"Debian, metapackage of the kernel", debian12, deb("linux-image-amd64", "linux-signed-amd64", "6.1.195-1"), "", debianDB, kernelCVE, ExitFindings, "restart", "isolate"},
 		{"Debian, kernel fixed and running", debian12, image("6.1.0-51", "6.1.197-1"), "6.1.0-51-amd64", debianDB, "CVE-2026-90001", ExitOK, "not affected", ""},
 		{"Debian, kernel fixed, another one runs", debian12, image("6.1.0-51", "6.1.197-1"), "6.1.0-50-amd64", debianDB, "CVE-2026-90001", ExitUnknown, "6.1.0-50-amd64", "not affected"},
 		{"Debian, kernel fixed, the one that runs is not known", debian12, image("6.1.0-51", "6.1.197-1"), "", debianDB, "CVE-2026-90001", ExitUnknown, "uname -r", "not affected"},
@@ -188,6 +189,15 @@ func TestAffectedInProjects(t *testing.T) {
 		if code != ExitOK || !strings.Contains(out, "GHSA-35jh-r3h4-6jhm") || !strings.Contains(out, "lodash") {
 			t.Errorf("fixed version: exit %d\n%s", code, out)
 		}
+	}
+}
+
+// On a distribution that is not covered, "db update" would change nothing.
+func TestAffectedOnAnotherDistribution(t *testing.T) {
+	root := rootWith(t, "ID=linuxmint\nVERSION_ID=22\nPRETTY_NAME=\"Linux Mint 22\"\n", deb("libc6", "glibc", "2.39-0ubuntu8.13"), "")
+	code, out, _ := runT(t, testEnv(), "affected", glibcCVE, "--sysroot", root, "--db", t.TempDir())
+	if code != ExitUnknown || strings.Contains(out, "db update") || !strings.Contains(out, "not covered") {
+		t.Errorf("exit %d\n%s", code, out)
 	}
 }
 
