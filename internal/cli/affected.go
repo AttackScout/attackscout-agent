@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -253,10 +254,12 @@ func notListed(j vulns.Judgement, rep scan.Report, named bool, id, lang string) 
 }
 
 // lists tells whether one of the installed packages ("lodash 4.17.21") comes
-// from the file.
+// from the file. For pip, another requirements.txt of the directory that sets
+// the version is enough: only one version is installed.
 func lists(items []scan.Item, file string, installed []string) bool {
 	return slices.ContainsFunc(items, func(it scan.Item) bool {
-		return it.Source == file && slices.Contains(installed, it.Name+" "+it.Version)
+		same := it.Source == file || it.Ecosystem == inventory.EcoPyPI && it.Exact && filepath.Dir(it.Source) == filepath.Dir(file)
+		return same && slices.Contains(installed, it.Name+" "+it.Version)
 	})
 }
 

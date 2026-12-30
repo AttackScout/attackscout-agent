@@ -254,6 +254,28 @@ func TestAffectedPartialList(t *testing.T) {
 	}
 }
 
+// pip installs one version of a package: the one that requirements.txt sets.
+func TestAffectedPinnedByPip(t *testing.T) {
+	db := t.TempDir()
+	put(t, vulns.ArchivePath(db, "PyPI"), zipOf(t, map[string]string{
+		"GHSA-2gwj-7jmv-h26r.json": `{"id":"GHSA-2gwj-7jmv-h26r","aliases":["CVE-2022-28346"],"affected":[{"package":{"ecosystem":"PyPI","name":"django"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"3.2.13"}]}]}]}`}))
+	const pinned = "Django==5.2.9\nsqlparse==0.5.3\n"
+	for name, c := range map[string]struct {
+		files map[string]string
+		want  int
+	}{
+		"development file": {map[string]string{"requirements.txt": pinned, "requirements-dev.txt": "mypy\n-r requirements.txt\n"}, ExitOK},
+		"names only":       {map[string]string{"requirements.txt": pinned, "base_requirements.txt": "django\nmypy\n"}, ExitOK},
+		"not pinned":       {map[string]string{"requirements.txt": "sqlparse==0.5.3\n", "requirements-dev.txt": "django\n"}, ExitUnknown},
+		"another project":  {map[string]string{"a/requirements.txt": pinned, "b/requirements.txt": "mypy\n"}, ExitUnknown},
+		"old":              {map[string]string{"requirements.txt": "Django==3.2.0\n", "requirements-dev.txt": "mypy\n"}, ExitFindings},
+	} {
+		if code, out := ask(t, "CVE-2022-28346", db, "--project", tree(t, c.files)); code != c.want {
+			t.Errorf("%s: exit %d, want %d\n%s", name, code, c.want, out)
+		}
+	}
+}
+
 func zipOf(t *testing.T, files map[string]string) string {
 	t.Helper()
 	var b bytes.Buffer

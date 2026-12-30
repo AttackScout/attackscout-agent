@@ -87,6 +87,7 @@ func TestLockfilesUnread(t *testing.T) {
 		"composer.json, PHP":   {map[string]string{"composer.json": `{"require":{"php":">=8.1","ext-json":"*"}}`}, "", "", ""},
 		"composer.json, theme": {map[string]string{"wp-content/themes/a/composer.json": `{"require":{"acme/a":"^1"}}`}, "", "", ""},
 		"composer.json, cut":   {map[string]string{"composer.json": `{"require":`}, "composer.json", disk.Manifest, EcoPackagist},
+		"pyproject and uv":     {map[string]string{"pyproject.toml": "[project]\ndependencies = [\"a\"]\n", "uv.lock": ""}, "uv.lock", disk.Unsupported, EcoPyPI},
 		"Gemfile":              {map[string]string{"Gemfile": "source 'https://rubygems.org'\ngem 'rack', '2.2.2'\n"}, "Gemfile", disk.Manifest, EcoRubyGems},
 		"Pipfile":              {map[string]string{"Pipfile": "[packages]\ndjango = \"*\"\n"}, "Pipfile", disk.Manifest, EcoPyPI},
 		"pyproject":            {map[string]string{"pyproject.toml": "[project]\nname = \"x\"\ndependencies = [\n  \"django==3.2.0\",\n]\n"}, "pyproject.toml", disk.Manifest, EcoPyPI},
@@ -128,6 +129,26 @@ func TestNPMWithoutResolved(t *testing.T) {
 	}
 	if find(cs, "here") != nil || log.Len() > 0 {
 		t.Errorf("%+v", log.List())
+	}
+}
+
+// The tools that built a theme of WordPress are in its lockfile, not on the
+// server.
+func TestWordPressThemeTools(t *testing.T) {
+	const lock = `{"lockfileVersion":3,"packages":{"":{"name":"x"},"node_modules/svgo":{"version":"4.0.0","dev":true},
+"node_modules/lodash":{"version":"4.17.20"},"node_modules/a":{"version":"1.0.0","dev":true},"node_modules/lodash/node_modules/a":{"version":"1.0.0"}}}`
+	for name, c := range map[string]struct {
+		dir, more string
+		svgo      bool
+	}{
+		"theme":            {"wp-content/themes/t/", "x", false},
+		"theme, installed": {"wp-content/themes/t/", "wp-content/themes/t/node_modules/svgo/package.json", true},
+		"project":          {"", "x", true},
+	} {
+		cs := Lockfiles(project(t, map[string]string{c.dir + "package-lock.json": lock, c.more: "{}"}), nil)
+		if find(cs, "lodash") == nil || find(cs, "a") == nil || (find(cs, "svgo") != nil) != c.svgo {
+			t.Errorf("%s: %+v", name, cs)
+		}
 	}
 }
 

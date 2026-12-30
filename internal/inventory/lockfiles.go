@@ -193,7 +193,9 @@ type lockReader struct {
 	out   []Component
 	// listed are the directories with a lockfile that was read, by ecosystem;
 	// installed the directories with installed packages, and asked the manifests.
+	// told are the directories with a lockfile that is not read, reported once.
 	listed    map[string][]string
+	told      map[string][]string
 	installed []installed
 	asked     []installed
 	// members are the parts of the project that a package-lock.json covers,
@@ -238,7 +240,7 @@ func Lockfiles(dir string, log *disk.Log, within ...string) []Component {
 		}
 		exts = append(exts, source{f.eco, e})
 	}
-	r := lockReader{dir: dir, log: log, until: time.Now().Add(treeTime), listed: map[string][]string{}, members: map[string]map[string]bool{}}
+	r := lockReader{dir: dir, log: log, until: time.Now().Add(treeTime), listed: map[string][]string{}, told: map[string][]string{}, members: map[string]map[string]bool{}}
 	walk := disk.Walker{Root: dir, MaxDepth: maxLockDepth, MaxFiles: maxEntries, Within: within, Log: log}
 	late := false
 	var err error
@@ -261,6 +263,7 @@ func Lockfiles(dir string, log *disk.Log, within ...string) []Component {
 		}
 		if eco := unsupported[e.Name]; eco != "" {
 			log.Add(disk.Unread{Path: e.Path, Code: disk.Unsupported, Ecosystem: eco})
+			r.told[eco] = append(r.told[eco], path.Dir(e.Rel))
 			return false
 		}
 		if m, ok := manifests[e.Name]; ok {
@@ -295,14 +298,32 @@ func Lockfiles(dir string, log *disk.Log, within ...string) []Component {
 	for _, i := range r.asked {
 		// a lockfile above is enough: the examples and the tests of a project
 		// have manifests that nobody installs
-		if !slices.ContainsFunc(r.listed[i.eco], func(d string) bool {
+		if !slices.ContainsFunc(slices.Concat(r.listed[i.eco], r.told[i.eco]), func(d string) bool {
 			return d == "." || d == i.parent || strings.HasPrefix(i.parent, d+"/")
 		}) {
 			log.Add(disk.Unread{Path: i.path, Code: i.code, Ecosystem: i.eco})
 		}
 	}
-	return r.out
+	return onePerEnvironment(r.out)
 }
+
+// onePerEnvironment: pip installs one version of a package. The exact one of a
+// requirements.txt stands for the names without a version of the other files
+// of its directory.
+func onePerEnvironment(cs []Component) []Component {
+	key := func(c Component) string {
+		return filepath.Dir(c.Source) + "\x00" + rePySeparators.ReplaceAllString(strings.ToLower(c.Package), "-")
+	}
+	pinned := map[string]bool{}
+	for _, c := range cs {
+		if c.Ecosystem == EcoPyPI && c.Exact {
+			pinned[key(c)] = true
+		}
+	}
+	return slices.DeleteFunc(cs, func(c Component) bool { return c.Ecosystem == EcoPyPI && c.Version == "" && pinned[key(c)] })
+}
+
+var rePySeparators = regexp.MustCompile(`[-_.]+`)
 
 // sizeless stands for a file that was not opened yet.
 type sizeless struct{ name string }
@@ -384,12 +405,19 @@ func (r *lockReader) read(eco string, x filesystem.Extractor, e disk.Entry) {
 		r.log.Add(disk.Unread{Path: e.Path, Code: disk.Damaged, Detail: firstLine(err.Error())})
 	default:
 		r.listed[eco] = append(r.listed[eco], path.Dir(e.Rel))
-		for _, s := range said {
-			r.log.Add(disk.Unread{Path: e.Path, Code: disk.Skipped, Detail: firstLine(s), Ecosystem: eco})
+		if len(said) > 0 {
+			detail := firstLine(said[0])
+			if n := len(said) - 1; n > 0 {
+				detail += fmt.Sprintf(" +%d", n)
+			}
+			r.log.Add(disk.Unread{Path: e.Path, Code: disk.Skipped, Detail: detail, Ecosystem: eco})
 		}
 	}
 	if e.Name == "package-lock.json" || e.Name == "npm-shrinkwrap.json" {
 		r.members[path.Dir(e.Rel)] = fromRegistry(pkgs, data)
+		if reWordPress.MatchString(e.Rel) && !isDir(filepath.Join(filepath.Dir(e.Path), "node_modules")) {
+			pkgs = withoutTools(pkgs, data)
+		}
 	}
 	all := true
 	for _, pkg := range pkgs {
@@ -490,6 +518,34 @@ func fromRegistry(pkgs []*extractor.Package, data []byte) map[string]bool {
 		}
 	}
 	return members
+}
+
+// withoutTools drops the development packages. The themes of WordPress come with
+// the lockfile of the tools that built them, a hundred packages that no site
+// has: a new WordPress had 70 false alarms.
+func withoutTools(pkgs []*extractor.Package, data []byte) []*extractor.Package {
+	var lock struct {
+		Packages map[string]struct {
+			Dev     bool   `json:"dev"`
+			Version string `json:"version"`
+		} `json:"packages"`
+	}
+	if json.Unmarshal(data, &lock) != nil {
+		return pkgs
+	}
+	const dir = "node_modules/"
+	dev, used := map[string]bool{}, map[string]bool{}
+	for p, d := range lock.Packages {
+		if i := strings.LastIndex(p, dir); i >= 0 {
+			k := p[i+len(dir):] + "@" + d.Version
+			dev[k] = dev[k] || d.Dev
+			used[k] = used[k] || !d.Dev
+		}
+	}
+	return slices.DeleteFunc(pkgs, func(p *extractor.Package) bool {
+		k := p.Name + "@" + p.Version
+		return dev[k] && !used[k]
+	})
 }
 
 func firstLine(s string) string {
