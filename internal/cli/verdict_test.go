@@ -169,6 +169,31 @@ func TestAffectedRuntimeWithoutPackage(t *testing.T) {
 	}
 }
 
+// WordPress downloaded from wordpress.org: Debian has a record for its own
+// package, which is not the one of the site.
+func TestAffectedCMSWithoutPackage(t *testing.T) {
+	db := distroDB(t, "Debian", "Debian-2026", map[string]string{"DEBIAN-CVE-2026-90004.json": `{"id":"DEBIAN-CVE-2026-90004","modified":"2026-12-29T00:00:00Z","published":"2026-12-29T00:00:00Z","upstream":["CVE-2026-90004"],"affected":[{"package":{"name":"wordpress","ecosystem":"Debian:12"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"6.1.1+dfsg1-1"}]}]}]}`})
+	libc := deb("libc6", "glibc", "2.36-9+deb12u15")
+	site := func(version string) string {
+		return tree(t, map[string]string{"wp-includes/version.php": "<?php\n$wp_version = '" + version + "';\n"})
+	}
+	pkg := libc + deb("wordpress", "wordpress", "6.1.6+dfsg1-0+deb12u1")
+	for name, c := range map[string]struct {
+		packages, root string
+		want           int
+	}{
+		"downloaded":   {libc, site("5.8"), ExitUnknown},
+		"package":      {pkg, site("6.1.6"), ExitOK},
+		"both":         {pkg, site("5.8"), ExitUnknown},
+		"no WordPress": {libc, tree(t, map[string]string{"index.php": "<?php"}), ExitOK},
+	} {
+		code, out, _ := runT(t, testEnv(), "affected", "CVE-2026-90004", "--sysroot", rootWith(t, debian12, c.packages, ""), "--db", db, "--root", c.root)
+		if code != c.want || code == ExitUnknown && !strings.Contains(out, "WordPress 5.8") {
+			t.Errorf("%s: exit %d, want %d\n%s", name, code, c.want, out)
+		}
+	}
+}
+
 func TestAffectedInProjects(t *testing.T) {
 	db := localDB(t)
 	proj := npmOnly(t)

@@ -260,12 +260,14 @@ func placed(c inventory.Component, eco string, rows []row) bool {
 }
 
 // packagesOf are the names that the distributions give to the software whose
-// version a command tells.
-var packagesOf = map[string][]string{"php": {"php"}, "nodejs": {"nodejs"}, "dotnet": {"dotnet", "aspnetcore"}, "nginx": {"nginx"}, "apache": {"apache", "httpd"}}
+// version comes from a command or from the files of a site.
+var packagesOf = map[string][]string{"php": {"php"}, "nodejs": {"nodejs"}, "dotnet": {"dotnet", "aspnetcore"}, "nginx": {"nginx"}, "apache": {"apache", "httpd"},
+	"wordpress": {"wordpress"}, "drupal": {"drupal"}, "joomla": {"joomla"}}
 
-// withoutPackage lists the software found by a command, concerned by the CVE
+// withoutPackage lists the software found on the server, concerned by the CVE
 // and installed without a package: PHP in the official Docker images, nginx
-// compiled on the server.
+// compiled on the server, WordPress downloaded from wordpress.org. The ones
+// with an ecosystem are compared with its records.
 func withoutPackage(comps []inventory.Component, families, installed map[string]bool) []string {
 	has := func(set map[string]bool, names []string) bool {
 		for f := range set {
@@ -280,14 +282,26 @@ func withoutPackage(comps []inventory.Component, families, installed map[string]
 	var out []string
 	for _, c := range comps {
 		names := packagesOf[c.Product]
-		if c.Kind != inventory.KindRuntime && c.Kind != inventory.KindWebServer || !c.Exact || len(names) == 0 {
+		if c.Kind != inventory.KindRuntime && c.Kind != inventory.KindWebServer && c.Kind != inventory.KindCMS || c.Ecosystem != "" || !c.Exact || len(names) == 0 {
 			continue
 		}
-		if has(families, names) && !has(installed, names) {
+		if has(families, names) && (!has(installed, names) || c.Kind == inventory.KindCMS && !sameVersion(comps, names[0], c.Version)) {
 			out = append(out, c.Name+" "+c.Version)
 		}
 	}
 	return out
+}
+
+// sameVersion tells whether a CMS found in a site is the one of the package:
+// a downloaded copy often stands next to it, with another version.
+func sameVersion(comps []inventory.Component, name, version string) bool {
+	return slices.ContainsFunc(comps, func(c inventory.Component) bool {
+		_, v, epoch := strings.Cut(c.Version, ":")
+		if !epoch {
+			v = c.Version
+		}
+		return c.Kind == inventory.KindSystemPackage && family(c.SourceName()) == name && strings.HasPrefix(v, version)
+	})
 }
 
 // judgeLibraries tells what the records of the languages say. The ones that
