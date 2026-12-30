@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/osv-scalibr/semantic"
 
@@ -48,24 +49,25 @@ type Reason struct {
 
 // Codes of a Reason.
 const (
-	ReasonNoRecord      = "no_record"       // the number is not in the data
-	ReasonNotPublished  = "not_published"   // the distribution lists fixed CVEs only, and not this one
-	ReasonNotAsked      = "advisories_only" // osv.dev cannot be asked which advisory names a CVE
-	ReasonNotComparable = "not_comparable"  // an installed package that the record names
-	ReasonHostKernel    = GapNoKernel       // the kernel is not a package of this system
-	ReasonOtherKernel   = GapKernel         // the one that runs is not an installed package
-	ReasonUnknownKernel = "unknown_kernel"  // nothing says which kernel runs
-	ReasonFailed        = "lookup_failed"   // the data could not be read, see Detail
-	ReasonPartialList   = GapPartialList    // files that do not list every package of the language
-	ReasonNoProject     = "no_project"      // a library, and no directory was read
-	ReasonNoSite        = "no_site"         // a CMS, and no web root was read
+	ReasonNoRecord      = "no_record"        // the number is not in the data
+	ReasonNotPublished  = "not_published"    // the distribution lists fixed CVEs only, and not this one
+	ReasonNotAsked      = "advisories_only"  // osv.dev cannot be asked which advisory names a CVE
+	ReasonNotComparable = "not_comparable"   // an installed package that the record names
+	ReasonHostKernel    = GapNoKernel        // the kernel is not a package of this system
+	ReasonOtherKernel   = GapKernel          // the one that runs is not an installed package
+	ReasonUnknownKernel = "unknown_kernel"   // nothing says which kernel runs
+	ReasonFailed        = "lookup_failed"    // the data could not be read, see Detail
+	ReasonPartialList   = GapPartialList     // files that do not list every package of the language
+	ReasonNoProject     = "no_project"       // a library, and no directory was read
+	ReasonNoSite        = "no_site"          // a CMS, and no web root was read
+	ReasonNoLanguages   = "no_language_data" // nothing says whether it is about a library
 )
 
 // Judgement is the answer of Judge for a CVE that no component matches.
 type Judgement struct {
 	Sources []Source
 	Reasons []Reason
-	// Blind are the languages without data: nothing says whether the CVE
+	// Blind are the languages without data, or with old data: nothing says whether the CVE
 	// concerns them.
 	Blind []string
 }
@@ -100,6 +102,9 @@ var errNotAsked = errors.New("osv.dev does not list the advisories that name a C
 
 // Judge implements the interface of the same name.
 func (o Offline) Judge(ctx context.Context, id string, comps []inventory.Component, running string) (Judgement, error) {
+	if o.Err != nil {
+		return Judgement{}, o.Err
+	}
 	return judge(ctx, o, id, comps, running)
 }
 
@@ -301,7 +306,11 @@ func sameVersion(comps []inventory.Component, name, version string) bool {
 		if !epoch {
 			v = c.Version
 		}
-		return c.Kind == inventory.KindSystemPackage && family(c.SourceName()) == name && strings.HasPrefix(v, version)
+		rest, same := strings.CutPrefix(v, version)
+		if same && rest != "" && (rest[0] == '.' || rest[0] >= '0' && rest[0] <= '9') {
+			same = false // 6.1 is not 6.1.6
+		}
+		return c.Kind == inventory.KindSystemPackage && family(c.SourceName()) == name && same
 	})
 }
 
@@ -482,6 +491,9 @@ func (o Offline) library(_ context.Context, id string) (out []named, blind []str
 			}
 			defer clean()
 		}
+		if o.age(x, eco) > staleDays {
+			blind = append(blind, eco) // read anyway: an old record still says what it says
+		}
 		err := x.search([]string{id}, func(_ string, data []byte) error {
 			r, err := parseRecord(data)
 			if err == nil && (r.ID == id || slices.Contains(r.Aliases, id)) {
@@ -494,6 +506,20 @@ func (o Offline) library(_ context.Context, id string) (out []named, blind []str
 		}
 	}
 	return out, blind, nil
+}
+
+// age is the number of days since the data of an ecosystem was downloaded.
+func (o Offline) age(x index, eco string) int {
+	date, now := x.meta.Updated, o.Now
+	if date.IsZero() {
+		if st, err := os.Stat(ArchivePath(o.Dir, eco)); err == nil {
+			date = st.ModTime()
+		}
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	return int(now.Sub(date).Hours() / 24)
 }
 
 // named keeps the packages of one language.

@@ -59,7 +59,7 @@ func CheckPermsFS(fsys fs.FS, root string, log *disk.Log) []Finding {
 			return nil
 		}
 		if info.Mode()&fs.ModeSymlink != 0 {
-			if st, err := os.Stat(full); err == nil && st.IsDir() && !disk.Inside(full, root) {
+			if st, err := os.Stat(full); err == nil && st.IsDir() && !skipDirs[d.Name()] && !disk.Inside(full, root) {
 				log.Add(disk.Unread{Path: full, Code: disk.Outside})
 			}
 			return nil

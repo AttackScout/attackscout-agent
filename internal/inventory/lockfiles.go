@@ -220,7 +220,28 @@ func (r *lockReader) covers(d string, i installed) bool {
 			return false
 		}
 	}
-	return i.eco != EcoPackagist && (len(r.members[d]) == 0 || i.eco != EcoNPM || r.members[d][rel])
+	switch i.eco {
+	case EcoPackagist:
+		return false
+	case EcoNPM:
+		return r.members[d][rel] || len(r.members[d]) == 0 && r.workspaces(d)
+	}
+	return true
+}
+
+// workspaces tells whether the project in the directory d has several parts
+// with a single lockfile. The ones of Yarn and pnpm do not always name them.
+func (r *lockReader) workspaces(d string) bool {
+	for _, name := range []string{"pnpm-workspace.yaml", "lerna.json", "rush.json"} {
+		if _, err := r.fs.Stat(path.Join(d, name)); err == nil {
+			return true
+		}
+	}
+	data, _, err := r.data(path.Join(d, "package.json"))
+	var m struct {
+		Workspaces json.RawMessage `json:"workspaces"`
+	}
+	return err == nil && json.Unmarshal(data, &m) == nil && len(m.Workspaces) > 0
 }
 
 // Lockfiles reads npm, Yarn (v1 and Berry), pnpm, Composer, pip

@@ -36,9 +36,11 @@ Every release has its own section: the release workflow refuses a tag without on
   - `.jar`, `.war` and `.ear` files, published .NET programs, Python environments, the `vendor` directory of a module next to the `composer.lock` of the site;
   - a `package.json`, `composer.json`, `Gemfile`, `Pipfile`, `pyproject.toml` or `setup.py` without a lockfile;
   - a library of a language that the tool met nowhere, when you did not name the directories.
+- With a database limited to a distribution (`db update --ecosystems Debian`), or without recent data on a language, the CVE of a library was "not affected" because the package of the distribution was absent. The answer is now "unknown", with the command that completes the database.
+- A site of the nginx or Apache configuration that could not be read, or without an index file (Rails), was left out without a word.
 - A link of the web root to another place made the checks of exposed files `partial`, then `pass` once that place was named with `--project`, although it was never searched. It stays `partial`: use `--root` for it.
 - With several sites in the nginx or Apache configuration, the checks of exposed files, permissions and `wp-config.php` cover the first one: they are now `partial`, and the report names the others.
-- A file name, or the name of a plugin, could erase lines of the report in a terminal, add a false one, or become a link in the Markdown report.
+- A file name, or the name of a package or a plugin, could erase lines of the report in a terminal, add a false one, or become a link in the Markdown report.
 - A new WordPress 7.2 had 66 false alarms: the tools that built its default themes, listed in their `package-lock.json` and never installed.
 - Next to WordPress and the other components that OSV does not track, the text report said "run db update", also right after it. It says that there is no data.
 - What could not be read was only in the JSON report. It is now in the text, Markdown and SARIF reports too.

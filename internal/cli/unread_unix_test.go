@@ -205,3 +205,16 @@ func TestRootDatabaseOfAnotherAccount(t *testing.T) {
 		}
 	}
 }
+
+// The second site of the server, that this account may not read.
+func TestAffectedForbiddenSite(t *testing.T) {
+	db := localDB(t)
+	dir := tree(t, map[string]string{"a/index.php": "", "a/package-lock.json": lockNew, "b/index.php": "", "b/package-lock.json": lockOld})
+	b := filepath.Join(dir, "b")
+	e := testEnv()
+	e.nginx = []string{tree(t, map[string]string{"nginx.conf": "server {\n  root " + filepath.Join(dir, "a") + ";\n}\nserver {\n  root " + b + ";\n}\n"})}
+	forbid(t, b)
+	if code, out, _ := runT(t, e, "affected", lodashCVE, "--db", db, "--sysroot", ""); code != ExitUnknown || !strings.Contains(out, b) {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+}

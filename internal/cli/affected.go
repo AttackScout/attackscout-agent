@@ -173,6 +173,9 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 		for _, r := range j.Reasons {
 			res.Reasons = append(res.Reasons, explainReason(r, id, *lang))
 		}
+		if langs := blindLanguages(j.Blind, res, named); len(langs) > 0 {
+			res.Reasons = append(res.Reasons, completeDatabase(langs, *db, id, *lang))
+		}
 		res.Status = "not_affected"
 		if len(res.Reasons) > 0 || len(res.Sources) == 0 {
 			res.Status, code = "unknown", ExitUnknown
@@ -255,6 +258,41 @@ func notListed(j vulns.Judgement, rep scan.Report, named bool, id, lang string) 
 		}
 	}
 	return sources, reasons
+}
+
+// blindLanguages lists the languages without data, when they matter: the record
+// of a distribution says nothing of the libraries of the projects, and "db
+// update --ecosystems Debian" leaves nobody to say that the CVE is one of npm.
+// When the user named the directories, a language without data is one that they
+// do not hold; the tool must still know the libraries of one language at least.
+// Nothing is missing when a language names the CVE and its package was found.
+func blindLanguages(blind []string, res affectedResult, named bool) []string {
+	if named && len(blind) < len(inventory.Ecosystems) ||
+		slices.ContainsFunc(res.Sources, func(s vulns.Source) bool { return s.Distro == "" && len(s.Installed) > 0 }) {
+		return nil
+	}
+	for _, r := range res.Reasons {
+		if r.Code != vulns.ReasonNoRecord && r.Code != vulns.ReasonNotPublished {
+			return nil // the answer is already unknown, for a better reason
+		}
+	}
+	return blind
+}
+
+// completeDatabase says which languages are missing, and how to get them.
+func completeDatabase(langs []string, db, id, lang string) affectedReason {
+	command := "attackscout-agent db update --ecosystems " + strings.Join(langs, ",")
+	if db != "" {
+		if strings.ContainsAny(db, " \t") {
+			db = `"` + db + `"`
+		}
+		command += " --db " + db
+	}
+	r := explainReason(vulns.Reason{Code: vulns.ReasonNoLanguages, Ecosystem: strings.Join(langs, ", "), Packages: langs}, id, lang)
+	r.Ecosystem = ""
+	r.Command = command
+	r.Message += ": " + command
+	return r
 }
 
 // reCMS recognizes the packages of the software that is mostly installed without
@@ -437,6 +475,9 @@ func writeReasons(b *strings.Builder, r affectedResult, lang string) {
 		fmt.Fprintf(b, "  %s\n", t("affected.refresh"))
 	}
 	for _, x := range r.Reasons {
+		if x.Code == vulns.ReasonNoLanguages {
+			continue // the message gives the command
+		}
 		for _, where := range []string{x.Command, x.URL} {
 			if where != "" && !seen[where] {
 				seen[where] = true

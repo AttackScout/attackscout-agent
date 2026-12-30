@@ -542,12 +542,11 @@ func looksLikeSite(dir string) bool {
 func detectRoot(nginx, apache string, e env) (root string, others []string) {
 	w := scan.LoadWebConfig(nginx, apache, "")
 	for _, r := range w.Roots {
-		if !looksLikeSite(r) {
-			continue
-		}
-		if root == "" {
+		switch {
+		case root == "" && looksLikeSite(r):
 			root = r
-		} else if !strings.HasPrefix(filepath.ToSlash(r), "/usr/share/nginx/") { // the welcome page of the package
+		case strings.HasPrefix(filepath.ToSlash(r), "/usr/share/nginx/"): // the welcome page of the package
+		case !noSite(r):
 			others = append(others, r)
 		}
 	}
@@ -556,13 +555,27 @@ func detectRoot(nginx, apache string, e env) (root string, others []string) {
 	}
 	for _, r := range e.roots {
 		if looksLikeSite(r) {
-			return r, nil
+			return r, others
 		}
 	}
 	if wd, err := e.getwd(); err == nil && looksLikeSite(wd) {
-		return wd, nil
+		return wd, others
 	}
-	return "", nil
+	return "", others
+}
+
+// notSites are what a web root holds before a site is installed there, and
+// what the renewal of the certificates leaves.
+var notSites = map[string]bool{"index.nginx-debian.html": true, "50x.html": true, ".well-known": true}
+
+// noSite tells whether a web root of the configuration is absent or empty. One
+// that cannot be read, or without an index file (Rails), is a site.
+func noSite(dir string) bool {
+	if err := disk.CheckDir(dir); err != nil {
+		return disk.IsAbsent(err)
+	}
+	es, err := os.ReadDir(dir)
+	return err == nil && !slices.ContainsFunc(es, func(e os.DirEntry) bool { return !notSites[e.Name()] })
 }
 
 // publicDirs are the names that the frameworks give to the web root inside of

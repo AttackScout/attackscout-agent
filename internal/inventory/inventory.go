@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -208,7 +209,10 @@ func Collect(o Options) Result {
 		prog("project", i+1, len(dirs), d)
 		before := len(r.Components)
 		r.Components = append(r.Components, located(CMS(d, log), d)...)
-		deps := Lockfiles(d, log, dirs...)
+		var deps []Component
+		if !insideAnother(d, dirs) {
+			deps = Lockfiles(d, log, dirs...)
+		}
 		fw := Frameworks(d, deps, log)
 		r.Components = append(r.Components, withoutFrameworks(deps, fw)...)
 		r.Components = append(r.Components, fw...)
@@ -244,6 +248,28 @@ func watched(run Exec, log *disk.Log) Exec {
 		log.Add(disk.Unread{Path: strings.Join(append([]string{name}, args...), " "), Code: disk.Command, Detail: err.Error()})
 		return out, err
 	}
+}
+
+// insideAnother tells whether the lockfiles of d are read with the ones of
+// another directory: /srv/app/web with /srv/app. Read alone, the composer.json of
+// the modules would have no lockfile: it is one level above.
+func insideAnother(d string, dirs []string) bool {
+	real, err := filepath.EvalSymlinks(d)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(dirs, func(o string) bool {
+		up, err := filepath.EvalSymlinks(o)
+		if err != nil {
+			return false
+		}
+		rel, err := filepath.Rel(up, real)
+		if err != nil || rel == "." {
+			return false
+		}
+		parts := strings.Split(filepath.ToSlash(rel), "/")
+		return parts[0] != ".." && !filepath.IsAbs(rel) && len(parts) < maxLockDepth && !slices.ContainsFunc(parts, skipDirs.MatchString)
+	})
 }
 
 // withoutFrameworks drops the lockfile entries promoted to frameworks.

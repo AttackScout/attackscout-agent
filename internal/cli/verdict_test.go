@@ -185,11 +185,12 @@ func TestAffectedCMSWithoutPackage(t *testing.T) {
 		"downloaded":     {libc, site("5.8"), ExitUnknown},
 		"package":        {pkg, site("6.1.6"), ExitOK},
 		"both":           {pkg, site("5.8"), ExitUnknown},
+		"both, 6.1":      {pkg, site("6.1"), ExitUnknown}, // not the 6.1.6 of the package
 		"in a directory": {libc, tree(t, map[string]string{"index.php": "", "blog/wp-includes/version.php": "<?php\n$wp_version = '5.8';\n"}), ExitUnknown},
 		"no WordPress":   {libc, tree(t, map[string]string{"index.php": "<?php"}), ExitOK},
 	} {
 		code, out, _ := runT(t, testEnv(), "affected", "CVE-2026-90004", "--sysroot", rootWith(t, debian12, c.packages, ""), "--db", db, "--root", c.root)
-		if code != c.want || code == ExitUnknown && !strings.Contains(out, "WordPress 5.8") {
+		if code != c.want || code == ExitUnknown && !strings.Contains(out, "WordPress 5.8") && !strings.Contains(out, "WordPress 6.1") {
 			t.Errorf("%s: exit %d, want %d\n%s", name, code, c.want, out)
 		}
 	}

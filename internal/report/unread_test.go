@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -60,6 +61,30 @@ func TestUnreadInEveryFormat(t *testing.T) {
 		}
 		if err := json.Unmarshal(js.Bytes(), &got); err != nil || len(got.ReadErrors) != 30 || strings.Contains(got.ReadErrors[29], "\n") {
 			t.Errorf("%v %q", err, got.ReadErrors)
+		}
+	}
+}
+
+// GitHub shows the Markdown report of a pull request: a package named by the
+// author of the request must not become a link, even with a backslash before it.
+func TestMarkdownLinks(t *testing.T) {
+	const name = `\[x](https://example.org)`
+	c := inventory.Component{Kind: inventory.KindDependency, Name: name, Version: "1", Ecosystem: "npm"}
+	r := scan.Report{Findings: []scan.Finding{{ID: "vulnerable-component", Severity: scan.High, Path: name + `\|` + "`", Component: &c,
+		Title: i18n.M("cve.title", name, "1", "CVE-1", "9", ""), Fix: i18n.M("cve.fix", name, "2")}},
+		Gaps: []vulns.Gap{{Code: vulns.GapVersion, Ecosystem: "npm", Packages: 1, Names: []string{name}}}}
+	var md bytes.Buffer
+	if err := Markdown(&md, r, "1", "en", false); err != nil {
+		t.Fatal(err)
+	}
+	// an even number of backslashes before the bracket leaves it active
+	live := regexp.MustCompile(`(^|[^\\])(\\\\)*\[x\]`)
+	for _, line := range strings.Split(md.String(), "\n") {
+		if text := regexp.MustCompile("`[^`]*`").ReplaceAllString(line, ""); live.MatchString(text) {
+			t.Errorf("a link: %s", line)
+		}
+		if strings.HasPrefix(line, "| **") && strings.Contains(line, `\\|`) {
+			t.Errorf("a cell is cut: %s", line)
 		}
 	}
 }

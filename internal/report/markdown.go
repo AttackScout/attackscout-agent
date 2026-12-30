@@ -23,13 +23,16 @@ const maxMarkdownRows = 50
 
 // MDCell keeps a table cell on one line and its pipes literal.
 func MDCell(s string) string {
-	s = strings.ReplaceAll(s, "|", `\|`)
+	// a backslash before a pipe would make it a separator again
+	s = strings.ReplaceAll(strings.ReplaceAll(s, `\|`, `\ |`), "|", `\|`)
 	return i18n.Printable(strings.Join(strings.Fields(s), " "))
 }
 
 // MDText keeps the text of a finding from becoming a link or an image: it
 // quotes names of files that anybody may have chosen.
-func MDText(s string) string { return strings.NewReplacer("[", `\[`, "<", "&lt;").Replace(s) }
+func MDText(s string) string {
+	return strings.NewReplacer(`\`, `\\`, "[", `\[`, "<", "&lt;").Replace(s)
+}
 
 // mdCode puts a path in a code span that cannot be broken by a backtick.
 func mdCode(s string) string {
@@ -101,7 +104,7 @@ func Markdown(w io.Writer, r scan.Report, version, lang string, auditLink bool) 
 					where = mdCode(f.Component.Source)
 				}
 			}
-			fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", sev, MDCell(what), where, MDCell(f.Fix.Render(lang)))
+			fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", sev, MDCell(what), where, MDCell(MDText(f.Fix.Render(lang))))
 		}
 	}
 	for _, m := range unfixedLines(r) {
@@ -110,7 +113,7 @@ func Markdown(w io.Writer, r scan.Report, version, lang string, auditLink bool) 
 	if len(r.Gaps) > 0 {
 		fmt.Fprintf(&b, "\n**%s**\n\n", t("report.gaps"))
 		for _, g := range r.Gaps {
-			fmt.Fprintf(&b, "- %s\n", MDCell(GapMessage(g).Render(lang)))
+			fmt.Fprintf(&b, "- %s\n", MDCell(MDText(GapMessage(g).Render(lang))))
 		}
 	}
 	if len(r.Missing) > 0 {
