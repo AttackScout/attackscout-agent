@@ -9,6 +9,25 @@ permissions:
   contents: read
 
 jobs:
+  go-versions:
+    # The README says "Go 1.26+": compile and vet with the minimum version
+    # (go.mod) and with the latest one, as `go install` does for a user.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        go: [minimum, latest]
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go == 'latest' && 'stable' || '' }}
+          go-version-file: ${{ matrix.go == 'minimum' && 'go.mod' || '' }}
+      - run: go version
+      - run: go build ./... && go vet ./...
+
   test:
     strategy:
       fail-fast: false

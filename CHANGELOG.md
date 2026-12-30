@@ -16,6 +16,7 @@ Every release has its own section: the release workflow refuses a tag without on
 - Ubuntu 24.04, up to date: `apt` and `libapt-pkg` were announced as packages from another source and not checked, because their maintainer has a Debian address.
 - In a minimal system without root certificates (`debian:12-slim`, `ubuntu:24.04`...), `db update` failed and `affected` answered "unknown" without saying why. Both now say what to install, with the command of the distribution. When the certificates are installed and a proxy replaces the ones of the servers, `db update` says so. The exit codes do not change.
 - `db update`: the 10-minute limit applied to the download of a whole archive, too short for the 1 GB of Ubuntu below about 14 Mbit/s. It now applies to each part of 16 MB.
+- `go install` failed with Go 1.27 (`undefined: http2.TrailerPrefix` in gRPC, through `golang.org/x/net` 0.54.0). `golang.org/x/net` goes to 0.55.0; the results do not change. CI now compiles the agent with the minimum Go version and with the latest one.
 
 ### Changed
 
