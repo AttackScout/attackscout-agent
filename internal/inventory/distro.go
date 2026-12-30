@@ -91,6 +91,8 @@ func OSEcosystem(sysroot string) string {
 // versions are not the ones the security tracker of the distribution follows.
 var reThirdParty = regexp.MustCompile(`pgdg|nodesource|\+0~20\d{6}|\+maria~|ppa|~bpo|~(debian|ubuntu)\.\d|~(focal|jammy|noble|resolute|bullseye|bookworm|trixie|forky)$|\+(deb\.sury\.org|ubuntu\d\d\.\d\d\.\d\+deb)`)
 
+var reUbuntuMaintainer = regexp.MustCompile(`ubuntu\.com|canonical\.com|debian\.(org|net)|lists\.launchpad\.net`)
+
 // foreign tells whether a package was not built by the distribution: its
 // CVEs are not in the database of the distribution.
 func foreign(eco string, meta any) bool {
@@ -99,8 +101,9 @@ func foreign(eco string, meta any) bool {
 		if reThirdParty.MatchString(m.PackageVersion) {
 			return true
 		}
-		// Ubuntu rewrites the maintainer of every package it builds
-		return eco == "Ubuntu" && m.Maintainer != "" && !strings.Contains(m.Maintainer, "ubuntu.com") && !strings.Contains(m.Maintainer, "canonical.com")
+		// Ubuntu rewrites the maintainer of the packages it builds, except when they
+		// are maintained in Debian (apt) or on Launchpad
+		return eco == "Ubuntu" && m.Maintainer != "" && !reUbuntuMaintainer.MatchString(m.Maintainer)
 	case *rpmmeta.Metadata:
 		want := map[string]string{"Red Hat": "Red Hat", "Rocky Linux": "Rocky", "AlmaLinux": "AlmaLinux"}[eco]
 		return want != "" && m.Vendor != "" && !strings.Contains(m.Vendor, want)
