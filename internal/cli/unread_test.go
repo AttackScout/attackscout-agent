@@ -94,8 +94,8 @@ func TestAffectedUnread(t *testing.T) {
 			t.Errorf("%s: says not affected\n%s", name, out)
 		}
 	}
-	// nowhere to look for the package
-	if code, out := ask(t, lodashCVE, db); code != ExitUnknown {
+	// nowhere to look for the package: the databases are not the problem
+	if code, out := ask(t, lodashCVE, db); code != ExitUnknown || strings.Contains(out, "db update") || !strings.Contains(out, "--project") {
 		t.Errorf("no directory: exit %d\n%s", code, out)
 	}
 }

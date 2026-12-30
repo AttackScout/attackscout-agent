@@ -358,7 +358,10 @@ func writeAffected(w io.Writer, r affectedResult, lang string) {
 			break
 		}
 		head := "affected.unknown"
-		if len(r.Gaps) > 0 && !needsDownload(r.Gaps) {
+		switch {
+		case len(r.Gaps)+len(r.Unchecked) == 0:
+			head = "affected.nothing" // the databases are not the problem
+		case len(r.Gaps) > 0 && !needsDownload(r.Gaps):
 			head = "affected.cannot" // a download would not help: the lines below say why
 		}
 		fmt.Fprintln(&b, t(head, r.ID))
@@ -386,7 +389,7 @@ func writeAffected(w io.Writer, r affectedResult, lang string) {
 	}
 	for _, m := range r.Matches {
 		c := m.Component
-		fmt.Fprintf(&b, "\n  %s %s (%s, %s)\n", c.Name, c.Version, c.Kind, c.Ecosystem)
+		fmt.Fprintf(&b, "\n  %s %s (%s, %s)\n", i18n.Printable(c.Name), i18n.Printable(c.Version), c.Kind, c.Ecosystem)
 		where := c.InstallPath
 		if where == "" {
 			where = c.Source
