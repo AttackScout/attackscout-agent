@@ -41,7 +41,7 @@ func rootOwned(dir string) bool {
 	for {
 		st, err := os.Stat(dir)
 		if err == nil {
-			o, ok := owner(st)
+			o, _, ok := owner(st)
 			return !ok || o == 0
 		}
 		parent := filepath.Dir(dir)
@@ -81,8 +81,8 @@ func checkDir(dir string, named bool, uid int) error {
 			return err
 		}
 		m := st.Mode()
-		o, ok := owner(st)
-		open := m&0o002 != 0 && m&fs.ModeSticky == 0 && uid == 0
+		o, group, ok := owner(st)
+		open := (m&0o002 != 0 || m&0o020 != 0 && ok && group != 0) && m&fs.ModeSticky == 0 && uid == 0
 		if ok && o != 0 && o != uid || open || !m.IsDir() && !m.IsRegular() {
 			return fmt.Errorf("%w: %s. Delete it, or give it to the account that runs attackscout-agent", ErrAccount, p)
 		}

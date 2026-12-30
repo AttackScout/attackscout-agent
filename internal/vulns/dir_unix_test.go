@@ -26,6 +26,14 @@ func TestCheckDir(t *testing.T) {
 	check(me == 0, false, me+1, "another account")
 	check(true, true, me+1, "another account, named by the user")
 	check(me == 0, true, 0, "root")
+	if err := os.Chmod(f, 0o660); err != nil { //nolint:gosec // the case tested
+		t.Fatal(err)
+	}
+	check(os.Getegid() == 0 && me == 0, true, 0, "root, a group that can write")
+	check(true, false, me, "its owner, a group that can write")
+	if err := os.Chmod(f, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Symlink("all.zip", filepath.Join(db, "link")); err != nil {
 		t.Fatal(err)
 	}
