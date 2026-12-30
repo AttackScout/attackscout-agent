@@ -459,6 +459,13 @@ func TestSampleReports(t *testing.T) {
 			}
 		}
 	}
+	// the packages of a system: gaps, CVEs without an update, Ubuntu Pro
+	db = distroDB(t, "Ubuntu", "Ubuntu", map[string]string{"UBUNTU-CVE-2026-1.json": "{"})
+	for _, format := range []string{"json", "sarif"} {
+		if c, _, errs := runT(t, testEnv(), "scan", "--sysroot", ubuntuRoot, "--db", db, "--format", format, "--output", filepath.Join(dir, "ubuntu.en."+format)); c != ExitOK {
+			t.Fatal(errs)
+		}
+	}
 }
 
 func epssGz(t *testing.T) []byte {

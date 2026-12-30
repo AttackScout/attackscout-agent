@@ -189,6 +189,49 @@ func TestUbuntuTextReport(t *testing.T) {
 	}
 }
 
+func TestUbuntuMarkdownAndExplain(t *testing.T) {
+	db := distroDB(t, "Ubuntu", "Ubuntu", nil)
+	_, out, _ := runT(t, testEnv(), "scan", "--quiet", "--format", "markdown", "--sysroot", ubuntuRoot, "--db", db)
+	for _, want := range []string{"| **CRITICAL** | sudo: 2 CVEs fixed by the update 1.9.15p5-3ubuntu5.24.04.1: CVE-2025-32463, CVE-2025-32462 **exploited in the wild** (CVE-2025-32463) |",
+		"Upgrade bsdutils, mount to 2.39.3-9ubuntu6 or later", "**Not fully checked**", "docker-ce"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	_, out, _ = runT(t, testEnv(), "scan", "--quiet", "--explain", "--lang", "fr", "--sysroot", ubuntuRoot, "--db", db)
+	if !strings.Contains(out, "en clair") || !strings.Contains(out, "2 CVE corrigées par la mise à jour") {
+		t.Errorf("explanation of an update:\n%s", out)
+	}
+}
+
+// A CVE without a fix does not fail a job, except when it is exploited.
+func TestUnfixedAndFailOn(t *testing.T) {
+	root := t.TempDir()
+	for p, s := range map[string]string{
+		"etc/os-release":      "ID=ubuntu\nVERSION_ID=\"24.04\"\n",
+		"var/lib/dpkg/status": "Package: coreutils\nStatus: install ok installed\nArchitecture: amd64\nVersion: 9.4-3ubuntu6\nDescription: x\n\n",
+	} {
+		f := filepath.Join(root, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(f), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db := distroDB(t, "Ubuntu", "Ubuntu", nil)
+	args := []string{"scan", "--quiet", "--sysroot", root, "--db", db, "--fail-on", "low"}
+	if code, out, _ := runT(t, testEnv(), args...); code != ExitOK || !strings.Contains(out, "1 CVEs in 1 system packages have no fix yet") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+	if err := os.WriteFile(vulns.KEVPath(db), []byte(strings.ReplaceAll(kevSudo, "CVE-2025-32463", "CVE-2016-2781")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := runT(t, testEnv(), args...); code != ExitFindings || !strings.Contains(out, "CVE-2016-2781") {
+		t.Errorf("exploited without a fix: exit %d\n%s", code, out)
+	}
+}
+
 // The tool never says "no CVE" without the data to say so.
 func TestNeverNoCVEWithoutData(t *testing.T) {
 	root := func(t *testing.T, release string) string {

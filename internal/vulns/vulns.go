@@ -225,14 +225,14 @@ func (o Offline) match(ctx context.Context, eco string, comps []inventory.Compon
 			continue
 		}
 		names := p.names()
-		d := distroData{meta: x.distroMeta}
+		d := distroData{meta: x.distroMeta, judged: x.judged}
 		if d.main, err = x.rows(p.release, names); err != nil {
 			return err
 		}
 		if d.pro, err = x.rows(proPrefix+p.release, names); err != nil {
 			return err
 		}
-		p.dropUnsure(d.main, r)
+		p.origins(d.main, r)
 		if err := p.match(d, r); err != nil {
 			return err
 		}
@@ -240,9 +240,7 @@ func (o Offline) match(ctx context.Context, eco string, comps []inventory.Compon
 		if last, days := x.ended(p.release); days > endedDays {
 			r.gap(Gap{Code: GapEnded, Ecosystem: eco, Distro: distro, Date: last, Days: days}, p.idx...)
 		}
-		if fixedOnly[eco] {
-			r.gap(Gap{Code: GapFixedOnly, Ecosystem: eco, Distro: distro}, p.idx...)
-		}
+		p.limits(r)
 	}
 	return nil
 }
@@ -256,6 +254,20 @@ func (x index) distroMeta(ids map[string]bool) (map[string]distroMeta, error) {
 			return err
 		}
 		out[id] = m
+		return nil
+	})
+	return out, err
+}
+
+// judged returns the packages named by the wanted records.
+func (x index) judged(ids map[string]bool) (map[string][]string, error) {
+	out := map[string][]string{}
+	err := x.records(ids, func(id string, data []byte) error {
+		var j judgedPackages
+		if err := json.Unmarshal(data, &j); err != nil {
+			return err
+		}
+		out[id] = j.Packages
 		return nil
 	})
 	return out, err
@@ -400,7 +412,7 @@ func update(ctx context.Context, dir, remote string, c *http.Client, eco string)
 		_ = os.Chtimes(path, now, now)
 		if x, ok := loadIndex(dir, eco); ok {
 			x.meta.Updated = now
-			return writeMeta(x.dir, x.meta)
+			return writeMeta(indexDir(dir, eco), x.meta)
 		}
 	} else {
 		tmp := path + ".new"

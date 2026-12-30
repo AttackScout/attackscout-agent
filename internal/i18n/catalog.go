@@ -62,6 +62,8 @@ var catalog = map[string][2]string{
 	"gap.release_ended":      {"%s: no CVE listed for this release since %s, it is probably no longer supported: recent CVEs are missing", "%s : aucune CVE recensée pour cette version depuis le %s, elle n'est sans doute plus prise en charge : les CVE récentes manquent"},
 	"gap.unreadable_records": {"%s: %d records of %d in the database could not be read: some CVEs may be missing", "%s : %d fiches sur %d de la base n'ont pas pu être lues : des CVE peuvent manquer"},
 	"gap.module_stream":      {"%s: %d packages come from a module stream that the tool cannot identify (%s): they are compared only with the fixes of the same branch", "%s : %d paquets viennent d'un flux de module que l'outil ne sait pas identifier (%s) : ils ne sont comparés qu'aux correctifs de la même branche"},
+	"gap.unknown_origin":     {"%s: %d packages without a listed CVE whose maintainer has no Debian address, they may come from another source: %s", "%s : %d paquets sans CVE recensée dont le mainteneur n'a pas d'adresse Debian, ils viennent peut-être d'une autre source : %s"},
+	"gap.incomplete_data":    {"%s: some security advisories are missing in the public OSV data: also run \"dnf updateinfo list --security\"", "%s : des avis de sécurité manquent dans les données publiques OSV : lancez aussi « dnf updateinfo list --security »"},
 	"gap.fixed_only":         {"%s publishes a CVE once it is fixed: \"no update missing\" does not mean \"no CVE\"", "%s publie une CVE une fois corrigée : « aucune mise à jour manquante » ne veut pas dire « aucune CVE »"},
 	"note.cve.online":        {"Checked online with api.osv.dev (package names and versions only)", "Vérifié en ligne avec api.osv.dev (noms et versions des paquets seulement)"},
 

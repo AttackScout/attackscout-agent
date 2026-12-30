@@ -147,6 +147,117 @@
       "type": "integer",
       "minimum": 0,
       "description": "CVE findings hidden by --min-epss."
+    },
+    "cve_gaps": {
+      "type": "array",
+      "description": "What the CVE lookup could not check, and why.",
+      "items": {
+        "type": "object",
+        "required": [
+          "reason",
+          "packages",
+          "message"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "enum": [
+              "no_database",
+              "database_error",
+              "lookup_failed",
+              "unsupported_system",
+              "packages_unread",
+              "unknown_release",
+              "third_party",
+              "unknown_origin",
+              "version_unreadable",
+              "outdated",
+              "release_ended",
+              "unreadable_records",
+              "module_stream",
+              "fixed_only",
+              "incomplete_data"
+            ]
+          },
+          "ecosystem": {
+            "type": "string"
+          },
+          "system": {
+            "type": "string"
+          },
+          "packages": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The first packages concerned."
+          },
+          "data_date": {
+            "type": "string"
+          },
+          "data_age_days": {
+            "type": "integer"
+          },
+          "records": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unreadable_records": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "detail": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "cve_without_update": {
+      "type": "object",
+      "description": "CVEs of the system packages that no update fixes: they are not in the findings.",
+      "required": [
+        "cves",
+        "packages",
+        "by_severity"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cves": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "packages": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ubuntu_pro_cves": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ubuntu_pro_packages": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "by_severity": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "old_kernel_packages": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     }
   },
   "additionalProperties": false,
@@ -226,7 +337,8 @@
           "type": "string"
         },
         "package": {
-          "type": "string"
+          "type": "string",
+          "description": "Name in the vulnerability data; the source package for Debian, Ubuntu and Alpine."
         },
         "source": {
           "type": "string"
@@ -244,6 +356,10 @@
         },
         "exact": {
           "type": "boolean"
+        },
+        "release": {
+          "type": "string",
+          "description": "Release of the distribution, for a system package."
         }
       }
     },
@@ -268,14 +384,20 @@
         "cve_status": {
           "enum": [
             "checked",
+            "partial",
             "not_checked"
-          ]
+          ],
+          "description": "partial: looked up with incomplete data, see cve_gaps."
         },
         "vulnerabilities": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/vulnerability"
           }
+        },
+        "old_kernel": {
+          "type": "boolean",
+          "description": "Package of a kernel replaced by a newer installed one."
         }
       }
     },
@@ -343,6 +465,14 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1
+        },
+        "fixed_ubuntu_pro": {
+          "type": "string",
+          "description": "Fixed version available to Ubuntu Pro subscribers only."
+        },
+        "vendor_severity": {
+          "type": "string",
+          "description": "Severity given by the distribution to its own package."
         }
       },
       "additionalProperties": false

@@ -3,6 +3,7 @@ package vulns
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -94,6 +95,8 @@ func (c tolerantClient) record(ctx context.Context, id string) (data []byte, err
 	return nil, err
 }
 
+var errNoRecord = errors.New("no such record")
+
 func (c tolerantClient) get(ctx context.Context, id string) (data []byte, again bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseHostURL+osvdevclient.GetEndpoint+"/"+url.PathEscape(id), nil)
 	if err != nil {
@@ -105,6 +108,9 @@ func (c tolerantClient) get(ctx context.Context, id string) (data []byte, again 
 		return nil, true, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, false, fmt.Errorf("%s: %w", id, errNoRecord)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500, fmt.Errorf("%s: HTTP %d", id, resp.StatusCode)
 	}
@@ -222,7 +228,7 @@ func (c tolerantClient) matchDistro(ctx context.Context, eco string, comps []inv
 		if err != nil {
 			return err
 		}
-		records, err := c.records(ctx, ids)
+		records, err := c.records(ctx, ids, false)
 		if err != nil {
 			return err
 		}
@@ -233,7 +239,7 @@ func (c tolerantClient) matchDistro(ctx context.Context, eco string, comps []inv
 				out[rec.ID] = rec.distroMeta()
 			}
 			return out, nil
-		}}
+		}, judged: func(ids map[string]bool) (map[string][]string, error) { return c.judged(ctx, ids) }}
 		for _, rec := range records {
 			if rec.Withdrawn != "" {
 				continue
@@ -250,10 +256,8 @@ func (c tolerantClient) matchDistro(ctx context.Context, eco string, comps []inv
 				}
 			}
 		}
-		p.dropUnsure(d.main, r)
-		if fixedOnly[eco] {
-			r.gap(Gap{Code: GapFixedOnly, Ecosystem: eco, Distro: comps[idx[0]].Distro}, p.idx...)
-		}
+		p.origins(d.main, r)
+		p.limits(r)
 		if err := p.match(d, r); err != nil {
 			return err
 		}
@@ -261,8 +265,18 @@ func (c tolerantClient) matchDistro(ctx context.Context, eco string, comps []inv
 	return nil
 }
 
-// records downloads the records, 25 at a time.
-func (c tolerantClient) records(ctx context.Context, ids map[string]bool) ([]osvRecord, error) {
+// judged returns the packages named by the records that exist.
+func (c tolerantClient) judged(ctx context.Context, ids map[string]bool) (map[string][]string, error) {
+	records, err := c.records(ctx, ids, true)
+	out := map[string][]string{}
+	for _, rec := range records {
+		out[rec.ID] = rec.judgedPackages().Packages
+	}
+	return out, err
+}
+
+// records downloads the records, 25 at a time. absent: a record may not exist.
+func (c tolerantClient) records(ctx context.Context, ids map[string]bool, absent bool) ([]osvRecord, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var (
@@ -284,6 +298,9 @@ func (c tolerantClient) records(ctx context.Context, ids map[string]bool) ([]osv
 			}
 			mu.Lock()
 			defer mu.Unlock()
+			if absent && errors.Is(err, errNoRecord) {
+				return
+			}
 			if err != nil {
 				if first == nil {
 					first = err

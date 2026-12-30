@@ -26,6 +26,8 @@ curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/
 - **Expliqué pour tous.** `--explain` ajoute sous chaque constat ce qui pèche en mots simples, le risque pour l'activité, la première action et un guide : pour le développeur, et pour le dirigeant devenu responsable de la sécurité du jour au lendemain.
 - **Priorisé.** Les CVE exploitées activement (liste KEV de la CISA) d'abord, puis par probabilité d'exploitation [EPSS](https://www.first.org/epss/) et score CVSS. `affected CVE-...` répond en une commande à « ce serveur est-il touché par la CVE du jour ? » ; `--baseline` n'affiche que ce qui est nouveau depuis la dernière analyse, et `diff` compare deux rapports (nouveaux, corrigés, inchangés), avec une sortie Markdown prête pour un commentaire de pull request.
 
+> **Utilisateurs d'Ubuntu avec la 0.3.1 ou une version antérieure :** ces versions annonçaient « aucune CVE connue » pour tous les paquets Ubuntu, ce qui était faux. Passez à la 0.3.2, lancez `attackscout-agent db update` et refaites l'analyse ([journal des versions](CHANGELOG.md)).
+
 ## Sommaire
 
 - [Installation](#installation-sous-linux-macos-et-windows)
@@ -59,13 +61,13 @@ Paquets :
 |---|---|
 | Homebrew (macOS, Linux) | `brew install --cask attackscout/tap/attackscout-agent` |
 | Scoop (Windows) | `scoop bucket add attackscout https://github.com/AttackScout/scoop-bucket` puis `scoop install attackscout-agent` |
-| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.3.1_amd64.deb` (joint à la version) |
-| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.3.1-1.x86_64.rpm` (joint à la version) |
-| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.1_x86_64.apk` (joint à la version) |
+| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.3.2_amd64.deb` (joint à la version) |
+| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.3.2-1.x86_64.rpm` (joint à la version) |
+| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.2_x86_64.apk` (joint à la version) |
 | Go 1.26+ | `go install github.com/attackscout/attackscout-agent@latest` |
-| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.3.1` |
+| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.3.2` |
 | winget (Windows) | Bientôt : le paquet n'est pas encore accepté dans `microsoft/winget-pkgs`. En attendant, utilisez le script ou Scoop. |
-| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.3.1`, crochet `attackscout-agent` |
+| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.3.2`, crochet `attackscout-agent` |
 
 Des archives pour Linux, macOS et Windows (amd64 et arm64) et `checksums.txt` sont jointes à chaque [version GitHub](https://github.com/AttackScout/attackscout-agent/releases). Vérifiez l'installation avec `attackscout-agent version`. Détails, installation manuelle et vérification des sommes (en anglais) : [install](docs/install.md).
 
@@ -113,7 +115,7 @@ attackscout-agent badge --report maintenant.json
 La sortie ci-dessous est réelle : elle vient de l'outil lancé sur le faux site WordPress et la configuration nginx du dossier `testdata/` de ce dépôt, sur une machine Windows (d'où la ligne « non applicable » pour les droits ; sous Linux ils sont contrôlés). Elle est abrégée : la liste des constats est coupée là où c'est indiqué.
 
 ```text
-AttackScout agent 0.3.1 - analyse locale, en lecture seule
+AttackScout agent 0.3.2 - analyse locale, en lecture seule
 Réseau : rien n'a été envoyé
 root: wordpress
 nginx: nginx
@@ -219,7 +221,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AttackScout/attackscout-agent@v0.3.1
+      - uses: AttackScout/attackscout-agent@v0.3.2
         with:
           fail-on: high
           args: --lang fr
@@ -227,7 +229,7 @@ jobs:
 
 | Plateforme | Comment | Guide (en anglais) |
 |---|---|---|
-| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.3.1`, alertes dans l'onglet Sécurité | [GitHub Actions](docs/github-actions.md) |
+| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.3.2`, alertes dans l'onglet Sécurité | [GitHub Actions](docs/github-actions.md) |
 | GitLab CI | `include:` de `ci/gitlab/attackscout-agent.gitlab-ci.yml`, artefacts SARIF et JSON | [GitLab CI](docs/gitlab-ci.md) |
 | Azure DevOps | modèle `ci/azure-devops/attackscout-agent.yml` ou tâche `AttackScoutAgent@0` | [Azure DevOps](docs/azure-devops.md) |
 | Autre | `attackscout-agent scan --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
@@ -313,7 +315,9 @@ Cet outil voit l'intérieur de votre serveur. Il ne voit pas ce que voit un visi
 
 ## Limites
 
-- La comparaison des versions est faite par osv-scalibr : SemVer pour npm, règles Composer pour Packagist, PEP 440 pour PyPI, règles NuGet et Go. Les noms de branches Composer (`dev-main`) ne sont pas comparables.
+- Paquets système : Ubuntu, Debian, Alpine, Red Hat Enterprise Linux, Rocky Linux et AlmaLinux. Sur toute autre distribution (Fedora, SUSE, Arch, Amazon Linux...), le rapport dit que leurs CVE ne sont pas vérifiées. Ce qui a été comparé aux suivis officiels, et ce qui reste non prouvé : [profondeur des CVE](docs/cve-scanning-depth.md#how-far-the-results-were-verified).
+- Alpine, Red Hat, Rocky Linux et AlmaLinux publient une CVE une fois corrigée : l'outil y trouve les mises à jour manquantes, pas les CVE encore sans correctif.
+- Pour les langages, la comparaison des versions est faite par osv-scalibr : SemVer pour npm, règles Composer pour Packagist, PEP 440 pour PyPI, règles NuGet et Go. Les noms de branches Composer (`dev-main`) ne sont pas comparables.
 - Une contrainte (`requests>=2.20`, référence `.csproj`, Terraform `~> 5.0`) est remplacée par sa plus petite version : certitude `medium`.
 - `vendor/composer/installed.json` n'est pas lu : `composer.lock` l'est.
 - OSV ne couvre ni les extensions et thèmes WordPress, ni les extensions Joomla, ni les numéros de version de PHP, nginx et Apache : ils ne sont contrôlés que pour la fin de vie, et signalés « CVE non vérifiées ». Les versions de PHP, nginx et Apache fournies par la distribution sont vérifiées via leur paquet dpkg / rpm / apk.

@@ -26,6 +26,8 @@ curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/
 - **Explained for everyone.** `--explain` adds, under each finding, what is wrong in plain words, the business risk, the first step and a guide: for the developer and for the manager who just became responsible for security.
 - **Prioritised.** CVEs exploited in the wild (CISA KEV) first, then by [EPSS](https://www.first.org/epss/) probability of exploitation and CVSS score. `affected CVE-...` answers "is this server hit by today's CVE?" in one command; `--baseline` shows only what is new since the last scan, and `diff` compares two reports (new, fixed, unchanged), with a Markdown output ready for a pull request comment.
 
+> **Ubuntu users of 0.3.1 and earlier:** these versions said "no known CVE" for every Ubuntu package, which was false. Upgrade to 0.3.2, run `attackscout-agent db update` and scan again ([changelog](CHANGELOG.md)).
+
 ## Contents
 
 - [Install](#install-on-linux-macos-and-windows)
@@ -61,14 +63,14 @@ Packages:
 |---|---|
 | Homebrew (macOS, Linux) | `brew install --cask attackscout/tap/attackscout-agent` |
 | Scoop (Windows) | `scoop bucket add attackscout https://github.com/AttackScout/scoop-bucket` then `scoop install attackscout-agent` |
-| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.3.1_amd64.deb` (from the release) |
-| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.3.1-1.x86_64.rpm` (from the release) |
-| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.1_x86_64.apk` (from the release) |
+| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.3.2_amd64.deb` (from the release) |
+| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.3.2-1.x86_64.rpm` (from the release) |
+| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.2_x86_64.apk` (from the release) |
 | PyPI (pip, pipx, uv) | `pipx install attackscout` or `pip install attackscout` (wheel per platform, the Go binary inside; since 0.3.1) |
 | Go 1.26+ | `go install github.com/attackscout/attackscout-agent@latest` |
-| Docker | `docker run --rm -v "$PWD:/src:ro" attackscout/agent` (Docker Hub), or `ghcr.io/attackscout/attackscout-agent:0.3.1` (GHCR) |
+| Docker | `docker run --rm -v "$PWD:/src:ro" attackscout/agent` (Docker Hub), or `ghcr.io/attackscout/attackscout-agent:0.3.2` (GHCR) |
 | winget (Windows) | Coming soon: the package is not yet accepted in `microsoft/winget-pkgs`. Use the script or Scoop meanwhile. |
-| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.3.1`, hook `attackscout-agent` |
+| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.3.2`, hook `attackscout-agent` |
 
 Prebuilt archives for Linux, macOS and Windows (amd64 and arm64) and `checksums.txt` are attached to each [GitHub release](https://github.com/AttackScout/attackscout-agent/releases). Check the install with `attackscout-agent version`. Details, manual install and checksum verification: [install](docs/install.md).
 
@@ -116,7 +118,7 @@ attackscout-agent badge --report now.json
 The real output below comes from running the tool on the fake WordPress site and the nginx configuration in `testdata/` of this repository, on a Windows machine (hence the "not applicable" line for permissions; on Linux they are checked). It is shortened: the list of findings is cut where marked.
 
 ```text
-AttackScout agent 0.3.1 - local scan, read only
+AttackScout agent 0.3.2 - local scan, read only
 Network: nothing was sent
 root: wordpress
 nginx: nginx
@@ -222,14 +224,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AttackScout/attackscout-agent@v0.3.1
+      - uses: AttackScout/attackscout-agent@v0.3.2
         with:
           fail-on: high
 ```
 
 | Platform | How | Guide |
 |---|---|---|
-| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.3.1`, alerts in the Security tab | [GitHub Actions](docs/github-actions.md) |
+| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.3.2`, alerts in the Security tab | [GitHub Actions](docs/github-actions.md) |
 | GitLab CI | `include:` `ci/gitlab/attackscout-agent.gitlab-ci.yml`, SARIF and JSON artifacts | [GitLab CI](docs/gitlab-ci.md) |
 | Azure DevOps | `ci/azure-devops/attackscout-agent.yml` template or the `AttackScoutAgent@0` task | [Azure DevOps](docs/azure-devops.md) |
 | Anything else | `attackscout-agent scan --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
@@ -255,7 +257,7 @@ docker run --rm -v attackscout-db:/home/scanner/.cache attackscout/agent db upda
 docker run --rm -v attackscout-db:/home/scanner/.cache -v "$PWD:/src:ro" attackscout/agent scan --root /src --project /src --db /home/scanner/.cache/attackscout-agent
 
 # same image on GHCR, pinned to a version
-docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.3.1
+docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.3.2
 ```
 
 Nothing is sent by default; see [Network: what leaves the machine](#network-what-leaves-the-machine). To check a domain from the outside too (DMARC, SPF, certificate, headers), use the free audit at [attackscout.com](https://attackscout.com/en?utm_source=attackscout-agent&utm_medium=readme&utm_campaign=docker).
@@ -271,7 +273,7 @@ Two explicit commands use the network, and only them:
 
 Every request names the tool in its `User-Agent` header, and nothing else: `attackscout-agent/<version> (+https://github.com/AttackScout/attackscout-agent)`. It lets the operators of these servers, and AttackScout for the anonymous statistics below, know which versions are in use. There is no other identifier and no hidden telemetry. `badge` and `init` use no network: the badge is a static image address computed locally, the CI file comes from a template inside the binary.
 
-Without a local database and without `--online`, the report says "CVEs not checked" instead of claiming there is no CVE.
+Without a local database and without `--online`, the report says "CVEs not checked" instead of claiming there is no CVE. It also says when the database is old or partly unreadable, and when a distribution, a release or a package is not covered.
 
 How this is guaranteed: `nonetwork_test.go` parses every source file and only `internal/vulns` (and `internal/share`, below) may import a networking package; `TestDefaultScanUsesNoNetwork` runs a full default scan with a guard on `http.DefaultTransport` and fails on any request. Details: [network and offline use](docs/offline-and-network.md).
 
@@ -339,7 +341,9 @@ This tool sees the inside of your server. It cannot see what a visitor or a scan
 
 ## Limits
 
-- Version comparison is done by osv-scalibr: SemVer for npm, Composer rules for Packagist, PEP 440 for PyPI, NuGet and Go rules. Composer branch names (`dev-main`) cannot be compared.
+- System packages: Ubuntu, Debian, Alpine, Red Hat Enterprise Linux, Rocky Linux and AlmaLinux. On any other distribution (Fedora, SUSE, Arch, Amazon Linux...) the report says that their CVEs are not checked. What was compared with the official trackers, and what remains unproven: [CVE depth](docs/cve-scanning-depth.md#how-far-the-results-were-verified).
+- Alpine, Red Hat, Rocky Linux and AlmaLinux publish a CVE once it is fixed: the tool finds the missing updates there, not the CVEs still without a fix.
+- For languages, version comparison is done by osv-scalibr: SemVer for npm, Composer rules for Packagist, PEP 440 for PyPI, NuGet and Go rules. Composer branch names (`dev-main`) cannot be compared.
 - A constraint (`requests>=2.20`, `.csproj` reference, Terraform `~> 5.0`) is replaced by its smallest version: certainty `medium`.
 - `vendor/composer/installed.json` is not read: `composer.lock` is.
 - OSV does not cover WordPress plugins and themes, Joomla extensions or the PHP, nginx and Apache version numbers: those are checked for end of life only, and reported as "CVEs not checked". Distribution builds of PHP, nginx and Apache are matched through their dpkg / rpm / apk package.

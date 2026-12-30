@@ -25,7 +25,7 @@ func GapMessage(g vulns.Gap) i18n.Msg {
 	switch g.Code {
 	case vulns.GapDatabase, vulns.GapLookup:
 		return i18n.M(key, name, g.Packages, g.Detail)
-	case vulns.GapForeign, vulns.GapVersion, vulns.GapModules:
+	case vulns.GapForeign, vulns.GapVersion, vulns.GapModules, vulns.GapOrigin:
 		return i18n.M(key, name, g.Packages, names)
 	case vulns.GapOutdated:
 		return i18n.M(key, name, g.Date, g.Days)
@@ -33,7 +33,7 @@ func GapMessage(g vulns.Gap) i18n.Msg {
 		return i18n.M(key, name, g.Date)
 	case vulns.GapRecords:
 		return i18n.M(key, name, g.Unreadable, g.Records)
-	case vulns.GapFixedOnly, vulns.GapInventory:
+	case vulns.GapFixedOnly, vulns.GapInventory, vulns.GapIncomplete:
 		return i18n.M(key, name)
 	}
 	return i18n.M(key, name, g.Packages)
@@ -67,7 +67,8 @@ func list(names []string, lang string) string {
 // of the report, whatever the number of CVEs it fixes.
 type update struct {
 	pkg, eco string
-	names    []string // installed binary packages, with their version
+	names    []string // installed binary packages
+	versions []string // the same, with their version
 	target   string   // version that fixes everything
 	findings []scan.Finding
 }
@@ -128,9 +129,11 @@ func entries(r scan.Report) []entry {
 			}
 		}
 		for v, names := range byVersion {
-			u.names = append(u.names, strings.Join(names, ", ")+" "+v)
+			u.names = append(u.names, names...)
+			u.versions = append(u.versions, strings.Join(names, ", ")+" "+v)
 		}
 		sort.Strings(u.names)
+		sort.Strings(u.versions)
 	}
 	return out
 }
@@ -198,7 +201,7 @@ func writeUpdate(b *strings.Builder, u update, lang string) {
 	t := func(key string, args ...any) string { return i18n.M(key, args...).Render(lang) }
 	kv := func(k, v string) { fmt.Fprintf(b, "      %s\n", t("report.kv", k, v)) }
 	fmt.Fprintf(b, "  [%s] vulnerable-component: %s\n", t("sev."+u.severity().String()), u.title().Render(lang))
-	kv(t("report.sys.installed"), list(u.names, lang))
+	kv(t("report.sys.installed"), list(u.versions, lang))
 	all, exploited, epss := u.cves()
 	if len(exploited) > 0 {
 		kv(t("report.sys.exploited"), list(exploited, lang))
@@ -207,6 +210,6 @@ func writeUpdate(b *strings.Builder, u update, lang string) {
 	if epss > 0 {
 		kv(t("report.sys.epss"), fmt.Sprintf("%.1f%%", epss*100))
 	}
-	kv(t("report.fix"), t("cve.fix", u.pkg, u.target))
+	kv(t("report.fix"), t("cve.fix", list(u.names, lang), u.target))
 	kv(t("report.advisory"), u.findings[0].Vuln.URL)
 }

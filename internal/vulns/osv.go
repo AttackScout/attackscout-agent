@@ -190,6 +190,37 @@ type distroMeta struct {
 	Priority string   `json:"p,omitempty"` // given by the distribution
 }
 
+// judgedPackages is what the index keeps of the record of a CVE to tell which
+// packages the distribution has judged, in any release.
+type judgedPackages struct {
+	Packages []string `json:"k,omitempty"`
+}
+
+func (r osvRecord) judgedPackages() judgedPackages {
+	var out judgedPackages
+	if ownCVE(r.ID) == "" {
+		return out
+	}
+	seen := map[string]bool{}
+	for _, a := range r.Affected {
+		if n := family(a.Package.Name); !seen[n] {
+			seen[n] = true
+			out.Packages = append(out.Packages, n)
+		}
+	}
+	return out
+}
+
+// family gives one name to the hundred kernels of Ubuntu, and to the versions
+// of a package that lives under several names (php8.1 and php8.3,
+// postgresql-14 and postgresql-16).
+func family(pkg string) string {
+	if strings.HasPrefix(pkg, "linux-") {
+		return "linux"
+	}
+	return strings.TrimRight(pkg, "0123456789.-")
+}
+
 func (r osvRecord) distroMeta() distroMeta {
 	m := distroMeta{Summary: r.Summary}
 	if c := ownCVE(r.ID); c != "" {

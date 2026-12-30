@@ -2,6 +2,8 @@
 package report
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -264,30 +266,30 @@ func explain(f scan.Finding, lang string) (i18n.Explanation, bool) {
 }
 
 type jsonReport struct {
-	Tool        string          `json:"tool"`
-	Version     string          `json:"version"`
-	Lang        string          `json:"lang"`
-	Generated   string          `json:"generated"`
-	NetworkUsed bool            `json:"network_used"`
-	CVEMode     string          `json:"cve_mode"`
-	EOLDataDate string          `json:"eol_data_date"`
-	Root        string          `json:"root,omitempty"`
-	Nginx       string          `json:"nginx,omitempty"`
-	Apache      string          `json:"apache,omitempty"`
-	Checks      []jsonCheck     `json:"checks"`
-	Components  []jsonComponent `json:"components"`
-	Findings    []jsonFinding   `json:"findings"`
-	Summary     map[string]int  `json:"summary"`
-	Unchecked   []string        `json:"cve_unchecked_ecosystems,omitempty"`
-	Gaps        []jsonGap       `json:"cve_gaps,omitempty"`
-	Unfixed     *scan.Unfixed   `json:"cve_without_update,omitempty"`
-	ReadErrors  []string        `json:"read_errors,omitempty"`
-	KEVLoaded   bool            `json:"kev_loaded"`
-	Exploited   int             `json:"known_exploited"`
-	EPSSLoaded  bool            `json:"epss_loaded"`
-	EPSSDate    string          `json:"epss_date,omitempty"`
-	Hidden      int             `json:"baseline_hidden,omitempty"`
-	Filtered    int             `json:"epss_filtered,omitempty"`
+	Tool        string         `json:"tool"`
+	Version     string         `json:"version"`
+	Lang        string         `json:"lang"`
+	Generated   string         `json:"generated"`
+	NetworkUsed bool           `json:"network_used"`
+	CVEMode     string         `json:"cve_mode"`
+	EOLDataDate string         `json:"eol_data_date"`
+	Root        string         `json:"root,omitempty"`
+	Nginx       string         `json:"nginx,omitempty"`
+	Apache      string         `json:"apache,omitempty"`
+	Checks      []jsonCheck    `json:"checks"`
+	Components  string         `json:"components"` // see streamed
+	Findings    string         `json:"findings"`
+	Summary     map[string]int `json:"summary"`
+	Unchecked   []string       `json:"cve_unchecked_ecosystems,omitempty"`
+	Gaps        []jsonGap      `json:"cve_gaps,omitempty"`
+	Unfixed     *scan.Unfixed  `json:"cve_without_update,omitempty"`
+	ReadErrors  []string       `json:"read_errors,omitempty"`
+	KEVLoaded   bool           `json:"kev_loaded"`
+	Exploited   int            `json:"known_exploited"`
+	EPSSLoaded  bool           `json:"epss_loaded"`
+	EPSSDate    string         `json:"epss_date,omitempty"`
+	Hidden      int            `json:"baseline_hidden,omitempty"`
+	Filtered    int            `json:"epss_filtered,omitempty"`
 }
 
 type jsonGap struct {
@@ -303,26 +305,70 @@ func JSON(w io.Writer, r scan.Report, version, lang string) error {
 		ReadErrors: r.ReadErrors, KEVLoaded: r.KEVLoaded, Exploited: r.Exploited,
 		EPSSLoaded: r.EPSSLoaded, EPSSDate: r.EPSSDate, Hidden: r.BaselineHidden, Filtered: r.EPSSFiltered,
 		Unfixed: r.Unfixed,
-		Checks:  []jsonCheck{}, Components: []jsonComponent{}, Findings: []jsonFinding{}}
+		Checks:  []jsonCheck{}, Components: streamed, Findings: streamed}
 	for _, c := range r.Checks {
 		out.Checks = append(out.Checks, jsonCheck{ID: c.ID, Name: i18n.M("check." + c.ID).Render(lang), Status: c.Status, Note: checkNote(r, c, lang)})
 	}
 	for _, g := range r.Gaps {
 		out.Gaps = append(out.Gaps, jsonGap{Gap: g, Message: GapMessage(g).Render(lang)})
 	}
-	for _, it := range r.Items {
-		out.Components = append(out.Components, jsonComponent{Component: it.Component, Certainty: it.Certainty(), CVEStatus: it.CVE, OldKernel: it.OldKernel, Vulns: it.Vulns})
+	data, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		return err
 	}
-	for _, f := range r.Findings {
+	head, rest, _ := bytes.Cut(data, []byte(`"components": "`+streamed+`"`))
+	middle, tail, _ := bytes.Cut(rest, []byte(`"findings": "`+streamed+`"`))
+	b := bufio.NewWriter(w)
+	_, _ = b.Write(head)
+	err = writeArray(b, "components", len(r.Items), func(i int) any {
+		it := r.Items[i]
+		return jsonComponent{Component: it.Component, Certainty: it.Certainty(), CVEStatus: it.CVE, OldKernel: it.OldKernel, Vulns: it.Vulns}
+	})
+	if err != nil {
+		return err
+	}
+	_, _ = b.Write(middle)
+	err = writeArray(b, "findings", len(r.Findings), func(i int) any {
+		f := r.Findings[i]
 		jf := jsonFinding{ID: f.ID, Check: f.Check, Severity: f.Severity.String(),
 			Message: f.Title.Render(lang), Fix: f.Fix.Render(lang), Path: f.Path, Certainty: f.Certainty,
 			Component: f.Component, Vuln: f.Vuln}
 		if e, ok := explain(f, lang); ok {
 			jf.Explain = &e
 		}
-		out.Findings = append(out.Findings, jf)
+		return jf
+	})
+	if err != nil {
+		return err
 	}
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(out)
+	_, _ = b.Write(tail)
+	_ = b.WriteByte('\n')
+	return b.Flush()
+}
+
+// streamed stands for the arrays written one element at a time: thousands of
+// CVEs of an old system would otherwise be held three times in memory. The
+// key followed by this value cannot appear inside a JSON string, where quotes
+// are escaped.
+const streamed = "@"
+
+func writeArray(b *bufio.Writer, key string, n int, at func(i int) any) error {
+	_, _ = fmt.Fprintf(b, "%q: [", key)
+	for i := range n {
+		data, err := json.MarshalIndent(at(i), "    ", "  ")
+		if err != nil {
+			return err
+		}
+		if i > 0 {
+			_ = b.WriteByte(',')
+		}
+		_, _ = b.WriteString("\n    ")
+		if _, err := b.Write(data); err != nil {
+			return err
+		}
+	}
+	if n > 0 {
+		_, _ = b.WriteString("\n  ")
+	}
+	return b.WriteByte(']')
 }

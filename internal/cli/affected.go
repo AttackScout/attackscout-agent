@@ -115,8 +115,8 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 		Unchecked: rep.Unchecked, Gaps: rep.Gaps, Matches: []affectedMatch{}}
 	checked, incomplete := false, len(rep.Unchecked) > 0
 	for _, g := range rep.Gaps {
-		// a third-party package is listed, but does not hide the answer for the others
-		incomplete = incomplete || g.State() != vulns.StateChecked && g.Code != vulns.GapForeign
+		// a package from elsewhere is listed, but does not hide the answer for the others
+		incomplete = incomplete || g.State() != vulns.StateChecked && g.Code != vulns.GapForeign && g.Code != vulns.GapOrigin
 	}
 	for _, it := range rep.Items {
 		checked = checked || it.CVE != vulns.StateNotChecked

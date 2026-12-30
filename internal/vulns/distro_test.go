@@ -129,7 +129,7 @@ func TestDebianAndAlpine(t *testing.T) {
 	if len(r.Vulns[1]) != 0 || len(r.Vulns[3]) != 0 {
 		t.Errorf("fixed versions: %v %v", r.Vulns[1], r.Vulns[3])
 	}
-	if v := r.Vulns[2]; len(v) != 1 || v[0].Fixed != "" || v[0].VendorSeverity != "unimportant" {
+	if v := r.Vulns[2]; len(v) != 1 || v[0].Fixed != "" || v[0].VendorSeverity != "unimportant" || v[0].Severity != "low" {
 		t.Errorf("apt: %+v", v)
 	}
 	if !r.Checked["Debian"] || len(r.Gaps) != 0 {
@@ -197,6 +197,47 @@ func TestRPM(t *testing.T) {
 	}
 }
 
+// USN-7604-1 names CVE-2025-32462 and CVE-2025-32463. When the record of the
+// first one exists and does not list this release, Ubuntu is not affected by it.
+func TestAdvisoryDoesNotOverrideTheRecord(t *testing.T) {
+	comps := []inventory.Component{sys("Ubuntu", "24.04", "sudo", "sudo", "1.9.15p5-3ubuntu5")}
+	r := Offline{Dir: distroDB(t, "Ubuntu", nil), Now: recordNow}.Match(context.Background(), comps)
+	if got := cves(r.Vulns[0]); !slices.Equal(got, []string{"CVE-2025-32462", "CVE-2025-32463"}) {
+		t.Errorf("without a record, the advisory counts: %v", got)
+	}
+	for name, rec := range map[string]string{
+		"other release": `{"id":"UBUNTU-CVE-2025-32462","affected":[{"package":{"name":"sudo","ecosystem":"Ubuntu:22.04:LTS"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"}]}]}]}`,
+		"withdrawn":     `{"id":"UBUNTU-CVE-2025-32462","withdrawn":"2025-07-01T00:00:00Z","affected":[{"package":{"name":"sudo","ecosystem":"Ubuntu:24.04:LTS"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"}]}]}]}`,
+	} {
+		db := distroDB(t, "Ubuntu", map[string]string{"UBUNTU-CVE-2025-32462.json": rec})
+		r = Offline{Dir: db, Now: recordNow}.Match(context.Background(), comps)
+		if got := cves(r.Vulns[0]); !slices.Equal(got, []string{"CVE-2025-32463"}) {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	// the record judges another package only (an update of kmod for a flaw of the
+	// kernel): the advisory counts
+	r = Offline{Dir: distroDB(t, "Ubuntu", map[string]string{
+		"UBUNTU-CVE-2025-32462.json": `{"id":"UBUNTU-CVE-2025-32462","affected":[{"package":{"name":"linux-aws","ecosystem":"Ubuntu:24.04:LTS"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"}]}]}]}`,
+	}), Now: recordNow}.Match(context.Background(), comps)
+	if got := cves(r.Vulns[0]); len(got) != 2 {
+		t.Errorf("another package: %v", got)
+	}
+	for in, want := range map[string]string{"php8.3": "php", "postgresql-16": "postgresql", "linux-hwe-6.11": "linux", "linux": "linux", "sudo": "sudo"} {
+		if got := family(in); got != want {
+			t.Errorf("%s: %s", in, got)
+		}
+	}
+	// a release followed by advisories only (Debian LTS): they count
+	db := distroDB(t, "Debian", map[string]string{
+		"DLA-1-1.json": `{"id":"DLA-1-1","published":"2026-12-01T00:00:00Z","upstream":["CVE-2024-6387"],"affected":[{"package":{"name":"openssh","ecosystem":"Debian:11"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"1:8.4p1-5+deb11u9"}]}]}]}`,
+	})
+	r = Offline{Dir: db, Now: recordNow}.Match(context.Background(), []inventory.Component{sys("Debian", "11", "ssh", "openssh", "1:8.4p1-5")})
+	if got := cves(r.Vulns[0]); !slices.Equal(got, []string{"CVE-2024-6387"}) {
+		t.Errorf("Debian LTS: %v", got)
+	}
+}
+
 func TestUbuntuPro(t *testing.T) {
 	db := distroDB(t, "Ubuntu", nil)
 	c := sys("Ubuntu", "24.04", "libmagickcore-6.q16-7t64", "imagemagick", "8:6.9.12.98+dfsg1-5.2build2")
@@ -226,7 +267,7 @@ func TestThirdPartyAndOldKernels(t *testing.T) {
 		sys("Debian", "12", "linux-image-6.1.0-21-amd64", "linux", "6.1.90-1"),
 		sys("Debian", "12", "broken", "openssh", "not a version"),
 	})
-	if r.StateOf(0, "Debian") != StateNotChecked || r.StateOf(2, "Debian") != StateNotChecked {
+	if r.StateOf(0, "Debian") != StatePartial || r.StateOf(2, "Debian") != StateNotChecked || r.StateOf(1, "Debian") != StateChecked {
 		t.Errorf("packages from elsewhere: %+v", r.Gaps)
 	}
 	if len(r.Vulns[1]) == 0 {
@@ -236,7 +277,7 @@ func TestThirdPartyAndOldKernels(t *testing.T) {
 		t.Errorf("old kernels: %v", r.OldKernels)
 	}
 	for _, g := range r.Gaps {
-		if g.Code == GapForeign && (g.Packages != 2 || !slices.Contains(g.Names, "acme-agent")) {
+		if g.Code == GapForeign && !slices.Equal(g.Names, []string{"php8.3"}) || g.Code == GapOrigin && !slices.Equal(g.Names, []string{"acme-agent"}) {
 			t.Errorf("%+v", g)
 		}
 	}
@@ -249,7 +290,7 @@ func TestIndexKeepsWhatItCannotRead(t *testing.T) {
 		"README.txt":     `ignored`,
 		"withdrawn.json": `{"id":"DEBIAN-CVE-2025-3","withdrawn":"2025-01-01T00:00:00Z","affected":[{"package":{"name":"apt","ecosystem":"Debian:12"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"}]}]}]}`,
 		// no range: the list of versions counts, and must not be dropped
-		"versions.json": `{"id":"DEBIAN-CVE-2025-4","upstream":["CVE-2025-10004"],"severity":[{"type":"NEW_TYPE","score":"x","source":"y"}],"affected":[{"package":{"name":"apt","ecosystem":"Debian:12"},"versions":["2.6.1"],"ecosystem_specific":{"urgency":3}}]}`,
+		"versions.json": `{"id":"DEBIAN-CVE-2025-10004","upstream":["CVE-2025-10004"],"severity":[{"type":"NEW_TYPE","score":"x","source":"y"}],"affected":[{"package":{"name":"apt","ecosystem":"Debian:12"},"versions":["2.6.1"],"ecosystem_specific":{"urgency":3}}]}`,
 		// intervals: fixed, came back, last affected
 		"events.json": `{"id":"DEBIAN-CVE-2025-5","affected":[{"package":{"name":"dpkg","ecosystem":"Debian:12"},"ranges":[{"type":"GIT","events":[{"introduced":"abc"}]},{"type":"ECOSYSTEM","events":[{"introduced":"1.0"},{"fixed":"1.2"},{"introduced":"1.5"},{"last_affected":"1.7"},{"introduced":"2.0"},{"introduced":"3.0"}]}]}]}`,
 	})
@@ -258,14 +299,8 @@ func TestIndexKeepsWhatItCannotRead(t *testing.T) {
 		sys("Debian", "12", "dpkg", "dpkg", "0.9"), sys("Debian", "12", "dpkg", "dpkg", "1.1"), sys("Debian", "12", "dpkg", "dpkg", "1.3"),
 		sys("Debian", "12", "dpkg", "dpkg", "1.7"), sys("Debian", "12", "dpkg", "dpkg", "1.8"), sys("Debian", "12", "dpkg", "dpkg", "2.5"),
 	})
-	if got := cves(r.Vulns[0]); !slices.Contains(got, "CVE-2025-10004") && !slices.Contains(got, "CVE-2025-4") {
-		// the CVE comes from the identifier of the record
-		if len(got) != 2 {
-			t.Errorf("record with versions only: %v", got)
-		}
-	}
-	if len(r.Vulns[0]) != 2 || len(r.Vulns[1]) != 1 {
-		t.Errorf("apt: %v %v", r.Vulns[0], r.Vulns[1])
+	if got, other := cves(r.Vulns[0]), cves(r.Vulns[1]); !slices.Equal(got, []string{"CVE-2011-3374", "CVE-2025-10004"}) || !slices.Equal(other, []string{"CVE-2011-3374"}) {
+		t.Errorf("record with versions only: %v %v", got, other)
 	}
 	for i, want := range map[int]int{2: 0, 3: 1, 4: 0, 5: 1, 6: 0, 7: 1} {
 		if len(r.Vulns[i]) != want {
@@ -290,13 +325,12 @@ func TestIndexKeepsWhatItCannotRead(t *testing.T) {
 
 func TestStaleDatabases(t *testing.T) {
 	db := distroDB(t, "Debian", map[string]string{
-		"DSA-1-1.json": `{"id":"DSA-1-1","published":"2024-06-30T00:00:00Z","upstream":["CVE-2024-10001"],"affected":[{"package":{"name":"apt","ecosystem":"Debian:10"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2.0"}]}]}]}`,
+		"DSA-1-1.json": `{"id":"DSA-1-1","published":"2022-06-30T00:00:00Z","upstream":["CVE-2024-10001"],"affected":[{"package":{"name":"apt","ecosystem":"Debian:10"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2.0"}]}]}]}`,
 	})
 	comps := []inventory.Component{sys("Debian", "12", "apt", "apt", "3.0"), sys("Debian", "10", "apt", "apt", "3.0")}
 	r := Offline{Dir: db, Now: recordNow}.Match(context.Background(), comps)
 	if r.StateOf(1, "Debian") != StatePartial || !slices.Contains(codes(r), GapEnded) || r.StateOf(0, "Debian") != StateChecked {
-		// Debian 12 of testdata stops in 2024 too: only the newest release counts
-		t.Logf("%+v", r.Gaps)
+		t.Errorf("Debian 10 is no longer followed, Debian 12 is: %+v", r.Gaps)
 	}
 	r = Offline{Dir: db, Now: recordNow.AddDate(0, 0, staleDays+2)}.Match(context.Background(), comps[:1])
 	if !slices.Contains(codes(r), GapOutdated) || r.StateOf(0, "Debian") != StatePartial {
@@ -315,19 +349,26 @@ func TestStaleDatabases(t *testing.T) {
 
 func TestReadOnlyDatabase(t *testing.T) {
 	db := distroDB(t, "Alpine", nil)
-	// a file in the place of the index directory: it cannot be replaced
-	if err := os.MkdirAll(filepath.Join(indexDir(db, "Alpine"), "x"), 0o750); err != nil {
-		t.Fatal(err)
-	}
+	tempDir = func(string, string) (string, error) { return "", os.ErrPermission }
 	x, clean, err := openIndex(db, "Alpine")
+	tempDir = os.MkdirTemp
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer clean()
 	if rows, err := x.rows("v3.20", map[string]bool{"openssl": true}); err != nil || len(rows["openssl"]) != 1 {
 		t.Errorf("%v %v", rows, err)
 	}
+	clean()
+	if _, err := os.Stat(x.dir); !os.IsNotExist(err) {
+		t.Errorf("the temporary index stays: %v", err)
+	}
 	// damaged index
+	if x, _, err = openIndex(db, "Alpine"); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(indexDir(db, "Alpine")); len(entries) != 2 {
+		t.Errorf("one directory and meta.json: %v", entries)
+	}
 	if err := os.WriteFile(filepath.Join(x.dir, partFile("v3.20")), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -350,6 +391,55 @@ func TestEmptyArrays(t *testing.T) {
 	r, err := parseRecord([]byte(`{"id":"X","affected":[{"package":{"name":"p"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"}]}],"binaries":[["a"],["b"]]}]}`), "binaries")
 	if err != nil || len(r.Affected) != 1 {
 		t.Errorf("%+v %v", r, err)
+	}
+}
+
+// The main archive follows the CVE and has fixed it: the entry of Ubuntu Pro
+// does not bring it back. Without a fix there, Pro gives one.
+func TestMainAndProEntries(t *testing.T) {
+	rec := func(id, main string) string {
+		return `{"id":"UBUNTU-` + id + `","published":"2026-12-01T00:00:00Z","affected":[
+{"package":{"name":"tar","ecosystem":"Ubuntu:24.04:LTS"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"}` + main + `]}]},
+{"package":{"name":"tar","ecosystem":"Ubuntu:Pro:24.04:LTS"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"1.35-9"}]}]}]}`
+	}
+	db := distroDB(t, "Ubuntu", map[string]string{"a.json": rec("CVE-2025-10001", `,{"fixed":"1.35-2"}`), "b.json": rec("CVE-2025-10002", "")})
+	r := Offline{Dir: db, Now: recordNow}.Match(context.Background(), []inventory.Component{sys("Ubuntu", "24.04", "tar", "tar", "1.35-3")})
+	if v := r.Vulns[0]; len(v) != 1 || v[0].CVE() != "CVE-2025-10002" || v[0].FixedPro != "1.35-9" {
+		t.Errorf("%+v", v)
+	}
+}
+
+// Rocky Linux named the source packages before 2026, and cuts the epochs.
+func TestRockySourceNames(t *testing.T) {
+	db := distroDB(t, "Rocky Linux", map[string]string{
+		"RLSA-2025_0925.json": `{"id":"RLSA-2025:0925","published":"2026-12-01T00:00:00Z","summary":"Moderate: bzip2 security update","upstream":["CVE-2019-12900"],"affected":[{"package":{"name":"bzip2","ecosystem":"Rocky Linux:9"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"0:1.0.8-10.el9_5"}]}]}]}`,
+		"RLSA-2025_1681.json": `{"id":"RLSA-2025:1681","published":"2026-12-01T00:00:00Z","upstream":["CVE-2024-11187"],"affected":[{"package":{"name":"bind","ecosystem":"Rocky Linux:9"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2:9.16.23-24.el9_5.3"}]}]}]}`,
+		"RLSA-2026_1.json":    `{"id":"RLSA-2026:1","published":"2026-12-01T00:00:00Z","upstream":["CVE-2026-10001"],"affected":[{"package":{"name":"vim","ecosystem":"Rocky Linux:9"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2:9-1"}]}]},{"package":{"name":"vim-debuginfo","ecosystem":"Rocky Linux:9"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2:9-1"}]}]}]}`,
+	})
+	lib := sys("Rocky Linux", "9", "bzip2-libs", "bzip2-libs", "0:1.0.8-8.el9")
+	lib.SourcePackage, lib.SourceVersion = "bzip2", "0:1.0.8-8.el9"
+	bind := sys("Rocky Linux", "9", "bind-libs", "bind-libs", "32:9.16.23-14.el9")
+	bind.SourcePackage, bind.SourceVersion = "bind", "32:9.16.23-14.el9"
+	data := sys("Rocky Linux", "9", "vim-data", "vim-data", "2:8-1")
+	data.SourcePackage, data.SourceVersion = "vim", "2:8-1"
+	r := Offline{Dir: db, Now: recordNow}.Match(context.Background(), []inventory.Component{lib, bind, data})
+	if v := r.Vulns[0]; len(v) != 1 || v[0].CVE() != "CVE-2019-12900" {
+		t.Errorf("bzip2-libs is built from bzip2: %+v", v)
+	}
+	if v := r.Vulns[1]; len(v) != 1 || v[0].Fixed != "32:9.16.23-24.el9_5.3" {
+		t.Errorf("epoch 32 written 2: %+v", v)
+	}
+	if v := r.Vulns[2]; len(v) != 0 {
+		t.Errorf("a record that names the binary packages does not name vim-data: %+v", v)
+	}
+	if !slices.Contains(codes(r), GapIncomplete) || r.StateOf(0, "Rocky Linux") != StatePartial {
+		t.Errorf("%+v", r.Gaps)
+	}
+	if got := apiEcosystems("Red Hat", "9"); got[0] != "Red Hat" {
+		t.Error(got)
+	}
+	if got := apiEcosystems("Rocky Linux", "9"); got[0] != "Rocky Linux:9" {
+		t.Error(got)
 	}
 }
 
@@ -392,6 +482,10 @@ func distroAPI(t *testing.T, fail *string) *httptest.Server {
 			return
 		}
 		if id, ok := strings.CutPrefix(r.URL.Path, "/v1/vulns/"); ok {
+			if records[id] == nil {
+				http.NotFound(w, r)
+				return
+			}
 			_, _ = w.Write(records[id])
 			return
 		}

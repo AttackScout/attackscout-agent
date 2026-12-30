@@ -46,7 +46,7 @@ func markdownUpdate(u update, lang string) string {
 	if len(exploited) > 0 {
 		what += " " + i18n.M("report.md.kev").Render(lang) + " (" + list(exploited, lang) + ")"
 	}
-	return fmt.Sprintf("| %s | %s | %s | %s |", sev, MDCell(what), mdCode(list(u.names, lang)), MDCell(i18n.M("cve.fix", u.pkg, u.target).Render(lang)))
+	return fmt.Sprintf("| %s | %s | %s | %s |", sev, MDCell(what), mdCode(list(u.versions, lang)), MDCell(i18n.M("cve.fix", list(u.names, lang), u.target).Render(lang)))
 }
 
 // Markdown writes a report ready to paste into a pull request, an issue or a

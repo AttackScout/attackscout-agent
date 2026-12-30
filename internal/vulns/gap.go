@@ -33,12 +33,14 @@ const (
 	GapInventory  = "packages_unread"    // the installed packages could not be listed
 	GapRelease    = "unknown_release"    // no data for this release
 	GapForeign    = "third_party"        // package not built by the distribution
+	GapOrigin     = "unknown_origin"     // package maybe not built by Debian
 	GapVersion    = "version_unreadable" // version that cannot be compared
 	GapOutdated   = "outdated"           // old download
 	GapEnded      = "release_ended"      // the data of this release stopped
 	GapRecords    = "unreadable_records" // part of the archive cannot be read
 	GapModules    = "module_stream"      // stream of a modular rpm not known
 	GapFixedOnly  = "fixed_only"         // the distribution lists fixed CVEs only
+	GapIncomplete = "incomplete_data"    // advisories of the distribution are missing in OSV
 )
 
 // States of a component.
@@ -53,7 +55,7 @@ func (g Gap) State() string {
 	switch g.Code {
 	case GapFixedOnly:
 		return StateChecked
-	case GapOutdated, GapEnded, GapRecords, GapModules:
+	case GapOutdated, GapEnded, GapRecords, GapModules, GapOrigin, GapIncomplete:
 		return StatePartial
 	}
 	return StateNotChecked
@@ -151,15 +153,26 @@ func parts(eco string, comps []inventory.Component, idx []int, r *Result) []dist
 	return out
 }
 
-// dropUnsure removes the packages that the maintainer does not tie to Debian
-// and that the data does not mention: they may come from anywhere.
-func (p *distroPart) dropUnsure(main map[string][]row, r *Result) {
-	p.idx = slices.DeleteFunc(slices.Clone(p.idx), func(i int) bool {
-		c := p.comps[i]
-		if !c.Unsure || len(main[c.Package]) > 0 {
-			return false
+// origins records the packages that the maintainer does not tie to Debian and
+// that the data does not mention: most are Debian packages without any CVE, but
+// they may also come from another repository.
+func (p distroPart) origins(main map[string][]row, r *Result) {
+	for _, i := range p.idx {
+		if c := p.comps[i]; c.Unsure && len(main[c.Package]) == 0 {
+			r.gap(Gap{Code: GapOrigin, Ecosystem: p.eco, Distro: c.Distro, Names: []string{c.Name}}, i)
 		}
-		r.gap(Gap{Code: GapForeign, Ecosystem: p.eco, Distro: c.Distro, Names: []string{c.Name}}, i)
-		return true
-	})
+	}
+}
+
+// limits records what the data of a distribution never says.
+func (p distroPart) limits(r *Result) {
+	g := Gap{Ecosystem: p.eco, Distro: p.comps[p.idx[0]].Distro}
+	if fixedOnly[p.eco] {
+		g.Code = GapFixedOnly
+		r.gap(g, p.idx...)
+	}
+	if incomplete[p.eco] {
+		g.Code = GapIncomplete
+		r.gap(g, p.idx...)
+	}
 }

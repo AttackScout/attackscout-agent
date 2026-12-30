@@ -26,13 +26,13 @@ import (
 // files and 10 GB for Ubuntu. Reading it at each scan took five minutes and
 // 2.8 GB of memory. "db update" reads it once and writes an index next to it:
 //
-//	meta.json        what was read, and how many records could not be
-//	<release>.gz     one line per package, vulnerability and affected interval
-//	records.gz       one line per vulnerability
+//	index/meta.json       what was read, and how many records could not be
+//	index/<n>/<release>.gz  one line per package, vulnerability and interval
+//	index/<n>/records.gz    one line per vulnerability
 //
 // A scan reads the lines of the installed packages only. When the index is
 // missing or was made from another archive, the scan makes it.
-const indexVersion = 2
+const indexVersion = 5
 
 // allReleases is the only part of the index of a language ecosystem.
 const allReleases = "all"
@@ -40,6 +40,7 @@ const allReleases = "all"
 type indexMeta struct {
 	Version int    `json:"version"`
 	Archive string `json:"archive"` // identity of the archive indexed
+	Dir     string `json:"dir"`     // where the other files are, next to meta.json
 	// Updated is the last time "db update" checked the archive; zero when the
 	// index was made by a scan.
 	Updated time.Time `json:"updated,omitzero"`
@@ -110,11 +111,12 @@ func archiveIdentity(path string) (string, error) {
 
 // loadIndex returns the index of an archive, when it matches it.
 func loadIndex(dir, eco string) (index, bool) {
-	x := index{dir: indexDir(dir, eco)}
-	data, err := os.ReadFile(filepath.Join(x.dir, "meta.json"))
+	var x index
+	data, err := os.ReadFile(filepath.Join(indexDir(dir, eco), "meta.json"))
 	if err != nil || json.Unmarshal(data, &x.meta) != nil || x.meta.Version != indexVersion {
 		return index{}, false
 	}
+	x.dir = filepath.Join(indexDir(dir, eco), filepath.Base(x.meta.Dir))
 	id, err := archiveIdentity(ArchivePath(dir, eco))
 	if err != nil || id != x.meta.Archive {
 		return index{}, false
@@ -147,29 +149,39 @@ func openIndex(dir, eco string) (index, func(), error) {
 	return x, clean, nil
 }
 
+// tempDir is replaced by the tests of a read-only directory.
+var tempDir = os.MkdirTemp
+
 var errIndexDir = errors.New("the index cannot be written")
 
-// makeIndex writes the index of an archive next to it.
+// makeIndex writes the index of an archive next to it. The files go to a new
+// directory and meta.json names it at the end, so that an interrupted run or
+// another scan never leaves half an index in use.
 func makeIndex(dir, eco string, updated time.Time) (index, error) {
-	final := indexDir(dir, eco)
-	tmp, err := os.MkdirTemp(filepath.Dir(final), ".index-*")
+	base := indexDir(dir, eco)
+	if err := os.MkdirAll(base, 0o750); err != nil {
+		return index{}, fmt.Errorf("%w: %w", errIndexDir, err)
+	}
+	out, err := tempDir(base, "v")
 	if err != nil {
 		return index{}, fmt.Errorf("%w: %w", errIndexDir, err)
 	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	x := index{dir: final}
-	if x.meta, err = buildIndex(ArchivePath(dir, eco), eco, tmp); err != nil {
+	x := index{dir: out}
+	if x.meta, err = buildIndex(ArchivePath(dir, eco), eco, out); err != nil {
+		_ = os.RemoveAll(out)
 		return index{}, err
 	}
-	x.meta.Updated = updated
-	if err := writeMeta(tmp, x.meta); err != nil {
-		return index{}, err
-	}
-	if err := os.RemoveAll(final); err != nil {
+	x.meta.Updated, x.meta.Dir = updated, filepath.Base(out)
+	if err := writeMeta(base, x.meta); err != nil {
+		_ = os.RemoveAll(out)
 		return index{}, fmt.Errorf("%w: %w", errIndexDir, err)
 	}
-	if err := os.Rename(tmp, final); err != nil {
-		return index{}, fmt.Errorf("%w: %w", errIndexDir, err)
+	// the previous index
+	old, _ := os.ReadDir(base)
+	for _, e := range old {
+		if e.IsDir() && e.Name() != x.meta.Dir {
+			_ = os.RemoveAll(filepath.Join(base, e.Name()))
+		}
 	}
 	return x, nil
 }
@@ -184,12 +196,15 @@ func writeMeta(dir string, m indexMeta) error {
 
 // indexed is what one file of the archive becomes.
 type indexed struct {
-	file       string
-	id         string
-	line       []byte
-	rows       map[string][]row // by release
-	modified   string
-	published  string
+	file      string
+	id        string
+	line      []byte
+	rows      map[string][]row // by release
+	modified  string
+	published string
+	// keep: write the record even when no followed release is affected. That a
+	// CVE has a record tells that the distribution has judged it.
+	keep       bool
 	unreadable bool
 }
 
@@ -253,7 +268,7 @@ func buildIndex(archive, eco, out string) (indexMeta, error) {
 			return nil
 		}
 		m.Newest = max(m.Newest, day(r.modified))
-		if len(r.rows) == 0 {
+		if len(r.rows) == 0 && !r.keep {
 			return nil
 		}
 		g, err := open(recordsPart)
@@ -325,11 +340,14 @@ func indexFile(f *zip.File, eco string, buf *bytes.Buffer) indexed {
 		return bad
 	}
 	out := indexed{file: f.Name, id: r.ID, modified: r.Modified, published: r.Published}
-	if r.Withdrawn != "" {
-		return out
+	if r.Withdrawn == "" {
+		out.rows = distroRows(eco, r)
 	}
-	out.rows = distroRows(eco, r)
-	if out.line, err = json.Marshal(r.distroMeta()); err != nil {
+	out.keep = ownCVE(r.ID) != ""
+	if out.line, err = json.Marshal(struct {
+		distroMeta
+		judgedPackages
+	}{r.distroMeta(), r.judgedPackages()}); err != nil {
 		return bad
 	}
 	return out

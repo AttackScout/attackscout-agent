@@ -19,6 +19,10 @@ var distros = map[string]bool{"Ubuntu": true, "Debian": true, "Alpine": true, "R
 // a CVE still without a fix is unknown to this tool.
 var fixedOnly = map[string]bool{"Alpine": true, "Red Hat": true, "Rocky Linux": true, "AlmaLinux": true}
 
+// incomplete are the distributions of which OSV misses some advisories, as
+// the comparison with "dnf updateinfo" shows.
+var incomplete = map[string]bool{"Rocky Linux": true}
+
 // proPrefix marks the fixes that need an Ubuntu Pro subscription.
 const proPrefix = "pro-"
 
@@ -70,9 +74,7 @@ func (p distroPart) names() map[string]bool {
 	out := map[string]bool{}
 	for _, i := range p.idx {
 		out[p.comps[i].Package] = true
-		if s := p.comps[i].SourcePackage; s != "" {
-			out[s] = true
-		}
+		out[p.comps[i].SourceName()] = true
 	}
 	return out
 }
@@ -83,6 +85,49 @@ type distroData struct {
 	main, pro map[string][]row // by package
 	// meta returns the description of the wanted records.
 	meta func(ids map[string]bool) (map[string]distroMeta, error)
+	// judged returns, for the wanted records that exist, the packages that they
+	// name in any release.
+	judged func(ids map[string]bool) (map[string][]string, error)
+}
+
+// ownRecord are the distributions with a record for each CVE that they have
+// judged, and its prefix. When it names the package, the record decides: an
+// advisory names the CVEs of every release that it covers, some of which do
+// not affect this one.
+var ownRecord = map[string]string{"Ubuntu": "UBUNTU-", "Debian": "DEBIAN-"}
+
+// judged returns the CVEs named by the matching advisories that have their own
+// record, with the packages it names. It is empty for a release followed by
+// advisories only (Debian LTS).
+func (p distroPart) judged(d distroData, meta map[string]distroMeta) (map[string][]string, error) {
+	prefix, ok := ownRecord[p.eco]
+	if !ok {
+		return nil, nil
+	}
+	followed := false
+	for _, rows := range d.main {
+		followed = followed || slices.ContainsFunc(rows, func(x row) bool { return ownCVE(x.id) != "" })
+	}
+	if !followed {
+		return nil, nil
+	}
+	ids := map[string]bool{}
+	for id, m := range meta {
+		if ownCVE(id) == "" {
+			for _, cve := range m.CVEs {
+				ids[prefix+cve] = true
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	found, err := d.judged(ids)
+	out := map[string][]string{}
+	for id, pkgs := range found {
+		out[ownCVE(id)] = pkgs
+	}
+	return out, err
 }
 
 // match compares the installed versions with the data and fills r.
@@ -130,9 +175,21 @@ func (p distroPart) match(d distroData, r *Result) error {
 	if err != nil {
 		return err
 	}
+	judged, err := p.judged(d, meta)
+	if err != nil {
+		return err
+	}
+	// the binary packages of one source share their list
+	done := map[string][]Vuln{}
 	for i, h := range hits {
-		if vs := p.vulns(p.comps[i], h.main, h.pro, h.all, meta); len(vs) > 0 {
+		c := p.comps[i]
+		k := strings.Join([]string{c.Package, c.TrackedVersion, c.SourceName(), c.SourceVersion}, "\x00")
+		if vs, ok := done[k]; ok {
 			r.Vulns[i] = vs
+			continue
+		}
+		if vs := p.vulns(p.comps[i], h.main, h.pro, h.all, meta, judged); len(vs) > 0 {
+			r.Vulns[i], done[k] = vs, vs
 		}
 	}
 	return nil
@@ -150,7 +207,7 @@ func rowsFor(eco string, c inventory.Component, data map[string][]row) []row {
 			out = append(out, x)
 		}
 	}
-	for _, x := range data[c.SourcePackage] {
+	for _, x := range data[c.SourceName()] {
 		if x.note == sourceName {
 			out = append(out, x)
 		}
@@ -254,7 +311,7 @@ func branch(v string, n int) string {
 }
 
 // vulns turns the matching intervals of a component into one entry per CVE.
-func (p distroPart) vulns(c inventory.Component, main, pro, all []row, meta map[string]distroMeta) []Vuln {
+func (p distroPart) vulns(c inventory.Component, main, pro, all []row, meta map[string]distroMeta, judged map[string][]string) []Vuln {
 	own := map[string]bool{}
 	for _, x := range all {
 		if cve := ownCVE(x.id); cve != "" {
@@ -277,7 +334,7 @@ func (p distroPart) vulns(c inventory.Component, main, pro, all []row, meta map[
 			cves = []string{""}
 		}
 		for _, cve := range cves {
-			if cve != "" && own[cve] && ownCVE(x.id) == "" {
+			if (own[cve] || slices.Contains(judged[cve], family(c.Package))) && ownCVE(x.id) == "" {
 				continue // the record of the CVE decides
 			}
 			key := cve
@@ -323,8 +380,13 @@ func (p distroPart) vulns(c inventory.Component, main, pro, all []row, meta map[
 	return out
 }
 
-// distroSeverity uses the CVSS score, then the opinion of the distribution.
+// distroSeverity uses the CVSS score, then the opinion of the distribution. A
+// CVE that Debian or Ubuntu judges without effect on its package is low,
+// whatever its score.
 func distroSeverity(v Vuln) string {
+	if v.VendorSeverity == "unimportant" || v.VendorSeverity == "negligible" {
+		return "low"
+	}
 	if v.Vector != "" {
 		return ScoreSeverity(v.Score)
 	}
@@ -333,7 +395,7 @@ func distroSeverity(v Vuln) string {
 		return "critical"
 	case "high", "important":
 		return "high"
-	case "low", "negligible", "unimportant":
+	case "low":
 		return "low"
 	}
 	return "medium"
