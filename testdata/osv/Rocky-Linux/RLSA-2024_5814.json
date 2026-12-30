@@ -1,0 +1,85 @@
+{
+ "schema_version": "1.7.3",
+ "id": "RLSA-2024:5814",
+ "published": "2024-09-17T00:54:54.665652Z",
+ "modified": "2026-02-04T07:40:20.112683Z",
+ "upstream": [
+  "CVE-2024-22018",
+  "CVE-2024-22020",
+  "CVE-2024-28863",
+  "CVE-2024-36137"
+ ],
+ "summary": "Moderate: nodejs:20 security update",
+ "details": "Node.js is a software development platform for building fast and scalable network applications in the JavaScript programming language. \n\nSecurity Fix(es):\n\n* node-tar: denial of service while parsing ",
+ "affected": [
+  {
+   "package": {
+    "name": "nodejs",
+    "ecosystem": "Rocky Linux:8",
+    "purl": "pkg:rpm/rocky-linux/nodejs?distro=rocky-linux-8&epoch=1"
+   },
+   "ranges": [
+    {
+     "type": "ECOSYSTEM",
+     "events": [
+      {
+       "introduced": "0"
+      },
+      {
+       "fixed": "1:20.16.0-1.module+el8.10.0+1856+4cdb8df5"
+      }
+     ],
+     "database_specific": {
+      "yum_repository": "AppStream"
+     }
+    }
+   ]
+  },
+  {
+   "package": {
+    "name": "nodejs-nodemon",
+    "ecosystem": "Rocky Linux:8",
+    "purl": "pkg:rpm/rocky-linux/nodejs-nodemon?distro=rocky-linux-8&epoch=0"
+   },
+   "ranges": [
+    {
+     "type": "ECOSYSTEM",
+     "events": [
+      {
+       "introduced": "0"
+      },
+      {
+       "fixed": "0:3.0.1-1.module+el8.10.0+1666+930e28e8"
+      }
+     ],
+     "database_specific": {
+      "yum_repository": "AppStream"
+     }
+    }
+   ]
+  },
+  {
+   "package": {
+    "name": "nodejs-packaging",
+    "ecosystem": "Rocky Linux:8",
+    "purl": "pkg:rpm/rocky-linux/nodejs-packaging?distro=rocky-linux-8&epoch=0"
+   },
+   "ranges": [
+    {
+     "type": "ECOSYSTEM",
+     "events": [
+      {
+       "introduced": "0"
+      },
+      {
+       "fixed": "0:2021.06-4.module+el8.10.0+1667+4a788d89"
+      }
+     ],
+     "database_specific": {
+      "yum_repository": "AppStream"
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -327,7 +327,7 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	if dbDir == "" {
 		dbDir = vulns.DefaultDir()
 	}
-	var m vulns.Matcher = vulns.Offline{Dir: dbDir}
+	var m vulns.Matcher = vulns.Offline{Dir: dbDir, Now: e.now()}
 	if *online {
 		m = onlineMatcher()
 	}

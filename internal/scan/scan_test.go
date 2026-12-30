@@ -438,7 +438,8 @@ func TestCheckVulns(t *testing.T) {
 	}
 	ctx := context.Background()
 	// no matcher
-	fs0, items0, st, note, _, mode0 := CheckVulns(ctx, cs, nil)
+	res := CheckVulns(ctx, cs, nil)
+	fs0, items0, st, note, mode0 := res.Findings, res.Items, res.Status, res.Note, res.Mode
 	if st != NotChecked || len(fs0) != 0 || mode0 != "none" || !strings.Contains(note.Render("fr"), "lancez « attackscout-agent db update »") || items0[0].CVE != "not_checked" {
 		t.Fatalf("no matcher: %v %s", st, note.Render("en"))
 	}
@@ -448,7 +449,8 @@ func TestCheckVulns(t *testing.T) {
 			0: {{ID: "GHSA-1", Aliases: []string{"CVE-2021-1"}, Score: 7.2, Vector: "CVSS:3.1/x", Severity: "high", Fixed: "4.17.21", Summary: "Command injection"}},
 			1: {{ID: "GO-1", Severity: "critical"}, {ID: "GO-2", Severity: "low"}, {ID: "GO-3", Severity: "medium"}},
 		}}
-	fs, items, st, note, unchecked, mode := CheckVulns(ctx, cs, fakeMatcher{r})
+	res = CheckVulns(ctx, cs, fakeMatcher{r})
+	fs, items, st, note, unchecked, mode := res.Findings, res.Items, res.Status, res.Note, res.Unchecked, res.Mode
 	if st != Fail || mode != "offline" || len(fs) != 4 || strings.Join(unchecked, ",") != "PyPI" || !strings.Contains(note.Render("en"), "PyPI") {
 		t.Fatalf("partial: %v %d %v %s", st, len(fs), unchecked, note.Render("en"))
 	}
@@ -464,27 +466,30 @@ func TestCheckVulns(t *testing.T) {
 	}
 	// all checked, nothing found
 	clean := vulns.Result{Mode: "offline", Checked: map[string]bool{"npm": true}, DBDates: map[string]time.Time{"npm": now}}
-	_, _, st, note, _, _ = CheckVulns(ctx, cs[:1], fakeMatcher{clean})
+	res = CheckVulns(ctx, cs[:1], fakeMatcher{clean})
+	st, note = res.Status, res.Note
 	if st != Pass || !strings.Contains(note.Render("en"), "2026-11-25") {
 		t.Errorf("clean: %v %s", st, note.Render("en"))
 	}
-	_, _, st, note, _, _ = CheckVulns(ctx, cs[:1], fakeMatcher{vulns.Result{Mode: "online", Checked: map[string]bool{"npm": true}}})
+	res = CheckVulns(ctx, cs[:1], fakeMatcher{vulns.Result{Mode: "online", Checked: map[string]bool{"npm": true}}})
+	st, note = res.Status, res.Note
 	if st != Pass || !strings.Contains(note.Render("en"), "api.osv.dev") {
 		t.Errorf("online: %v", st)
 	}
-	_, _, st, note, _, _ = CheckVulns(ctx, cs[:3], fakeMatcher{vulns.Result{Mode: "offline", Checked: map[string]bool{"npm": true, "Go": true}}})
+	res = CheckVulns(ctx, cs[:3], fakeMatcher{vulns.Result{Mode: "offline", Checked: map[string]bool{"npm": true, "Go": true}}})
+	st, note = res.Status, res.Note
 	if st != Pass || !strings.Contains(note.Render("en"), "1 components") {
 		t.Errorf("components without ecosystem must be noted: %v %s", st, note.Render("en"))
 	}
-	_, _, st, _, _, _ = CheckVulns(ctx, cs[2:3], fakeMatcher{vulns.Result{Mode: "offline"}})
+	st = CheckVulns(ctx, cs[2:3], fakeMatcher{vulns.Result{Mode: "offline"}}).Status
 	if st != NotChecked {
 		t.Error("only untracked components: not checked")
 	}
-	_, _, st, _, _, _ = CheckVulns(ctx, cs[3:], fakeMatcher{vulns.Result{Mode: "offline", Reasons: map[string]string{"PyPI": "x"}}})
+	st = CheckVulns(ctx, cs[3:], fakeMatcher{vulns.Result{Mode: "offline", Reasons: map[string]string{"PyPI": "x"}}}).Status
 	if st != NotChecked {
 		t.Error("missing database: not checked, never pass")
 	}
-	if _, _, st, _, _, _ := CheckVulns(ctx, nil, nil); st != NotApplicable {
+	if st := CheckVulns(ctx, nil, nil).Status; st != NotApplicable {
 		t.Error("no component")
 	}
 	if oldest(nil) != "?" || toSeverity("low") != Low || toSeverity("x") != Medium {

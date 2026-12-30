@@ -36,6 +36,7 @@ type affectedResult struct {
 	Status    string          `json:"status"` // affected, not_affected, unknown
 	CVEMode   string          `json:"cve_mode"`
 	Unchecked []string        `json:"cve_unchecked_ecosystems,omitempty"`
+	Gaps      []vulns.Gap     `json:"cve_gaps,omitempty"`
 	Matches   []affectedMatch `json:"matches"`
 }
 
@@ -102,7 +103,7 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 	if dbDir == "" {
 		dbDir = vulns.DefaultDir()
 	}
-	var m vulns.Matcher = vulns.Offline{Dir: dbDir}
+	var m vulns.Matcher = vulns.Offline{Dir: dbDir, Now: e.now()}
 	if *online {
 		m = onlineMatcher()
 	}
@@ -111,12 +112,14 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 		EOL: eol.Load(dbDir), KEV: vulns.LoadKEV(dbDir), SysRoot: *sysroot,
 		EPSS: func(w map[string]bool) (vulns.EPSS, bool) { return vulns.LoadEPSS(dbDir, w) }})
 	res := affectedResult{Tool: "attackscout-agent", Version: version(), ID: id, CVEMode: rep.CVEMode,
-		Unchecked: rep.Unchecked, Matches: []affectedMatch{}}
-	checked := false
+		Unchecked: rep.Unchecked, Gaps: rep.Gaps, Matches: []affectedMatch{}}
+	checked, incomplete := false, len(rep.Unchecked) > 0
+	for _, g := range rep.Gaps {
+		// a third-party package is listed, but does not hide the answer for the others
+		incomplete = incomplete || g.State() != vulns.StateChecked && g.Code != vulns.GapForeign
+	}
 	for _, it := range rep.Items {
-		if it.CVE == "checked" {
-			checked = true
-		}
+		checked = checked || it.CVE != vulns.StateNotChecked
 		for _, v := range it.Vulns {
 			if matchesID(v, id) {
 				res.Matches = append(res.Matches, affectedMatch{Component: it.Component, Vuln: v})
@@ -127,7 +130,7 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 	switch {
 	case len(res.Matches) > 0:
 		res.Status, code = "affected", ExitFindings
-	case !checked || len(rep.Unchecked) > 0:
+	case !checked || incomplete:
 		res.Status, code = "unknown", ExitUnknown
 	default:
 		res.Status = "not_affected"
@@ -165,6 +168,9 @@ func writeAffected(w io.Writer, r affectedResult, lang string) {
 			fmt.Fprintln(&b, t("affected.unchecked", strings.Join(r.Unchecked, ", ")))
 		}
 	}
+	for _, g := range r.Gaps {
+		fmt.Fprintf(&b, "  ! %s\n", report.GapMessage(g).Render(lang))
+	}
 	for _, m := range r.Matches {
 		c := m.Component
 		fmt.Fprintf(&b, "\n  %s %s (%s, %s)\n", c.Name, c.Version, c.Kind, c.Ecosystem)
@@ -175,11 +181,13 @@ func writeAffected(w io.Writer, r affectedResult, lang string) {
 		if where != "" {
 			fmt.Fprintf(&b, "      %s\n", t("report.kv", t("affected.where"), where))
 		}
+		fix := t("cve.nofix", c.Name)
 		if m.Vuln.Fixed != "" {
-			fmt.Fprintf(&b, "      %s\n", t("report.kv", t("report.fix"), t("cve.fix", c.Name, m.Vuln.Fixed)))
-		} else {
-			fmt.Fprintf(&b, "      %s\n", t("report.kv", t("report.fix"), t("cve.nofix", c.Name)))
+			fix = t("cve.fix", c.Name, m.Vuln.Fixed)
+		} else if m.Vuln.FixedPro != "" {
+			fix = t("cve.fix.pro", c.Name, m.Vuln.FixedPro)
 		}
+		fmt.Fprintf(&b, "      %s\n", t("report.kv", t("report.fix"), fix))
 		if m.Vuln.KEV {
 			fmt.Fprintf(&b, "      %s\n", t("affected.kev", m.Vuln.KEVDateAdded))
 		}

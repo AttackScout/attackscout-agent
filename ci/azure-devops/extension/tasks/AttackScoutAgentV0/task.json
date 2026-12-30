@@ -16,7 +16,7 @@
     { "name": "failOn", "type": "pickList", "label": "Fail on", "defaultValue": "high", "required": true,
       "options": { "critical": "critical", "high": "high", "medium": "medium", "low": "low", "info": "info", "none": "none" } },
     { "name": "dbUpdate", "type": "boolean", "label": "Update the databases first", "defaultValue": "true", "required": false },
-    { "name": "ecosystems", "type": "string", "label": "OSV ecosystems", "defaultValue": "", "required": false, "helpMarkDown": "Comma-separated list; empty for the tool defaults." },
+    { "name": "ecosystems", "type": "string", "label": "OSV ecosystems", "defaultValue": "", "required": false, "helpMarkDown": "Comma-separated list; empty for npm, Packagist, PyPI, NuGet, Go, RubyGems and Maven." },
     { "name": "args", "type": "string", "label": "Extra scan arguments", "defaultValue": "", "required": false },
     { "name": "sarifDir", "type": "string", "label": "SARIF directory", "defaultValue": "$(Build.ArtifactStagingDirectory)/CodeAnalysisLogs", "required": true }
   ],

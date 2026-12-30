@@ -25,4 +25,5 @@ COPY --from=build /out/attackscout-agent /usr/local/bin/attackscout-agent
 USER scanner
 WORKDIR /src
 ENTRYPOINT ["/usr/local/bin/attackscout-agent"]
-CMD ["scan", "--root", "/src", "--project", "/src"]
+# --sysroot "": the packages of this image are not the ones of the scanned site
+CMD ["scan", "--sysroot", "", "--root", "/src", "--project", "/src"]

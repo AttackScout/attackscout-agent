@@ -13,6 +13,8 @@
 # your tier reads SARIF) and a JSON report, and prints the text report in
 # the job log. The scan itself never uses the network; only the
 # "db update" step downloads the OSV, CISA KEV and endoflife.date data.
+# --sysroot "": the system packages of the job image are not the ones of your
+# project, so they are not scanned.
 
 variables:
   ATTACKSCOUT_VERSION: "0.3.1"
@@ -34,15 +36,12 @@ attackscout-agent:
   script:
     - |
       if [ "${ATTACKSCOUT_DB_UPDATE}" = "true" ]; then
-        if [ -n "${ATTACKSCOUT_ECOSYSTEMS}" ]; then
-          attackscout-agent db update --db .attackscout-db --ecosystems "${ATTACKSCOUT_ECOSYSTEMS}" || echo "some databases could not be downloaded"
-        else
-          attackscout-agent db update --db .attackscout-db || echo "some databases could not be downloaded"
-        fi
+        # not the database of the image's own distribution: its packages are not scanned
+        attackscout-agent db update --db .attackscout-db --ecosystems "${ATTACKSCOUT_ECOSYSTEMS:-npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven}" || echo "some databases could not be downloaded"
       fi
-    - attackscout-agent scan --db .attackscout-db --root "${ATTACKSCOUT_PATH}" --project "${ATTACKSCOUT_PATH}" --format sarif --output gl-attackscout-agent.sarif ${ATTACKSCOUT_ARGS} || true
-    - attackscout-agent scan --db .attackscout-db --root "${ATTACKSCOUT_PATH}" --project "${ATTACKSCOUT_PATH}" --format json --output attackscout-agent.json ${ATTACKSCOUT_ARGS} || true
-    - attackscout-agent scan --db .attackscout-db --root "${ATTACKSCOUT_PATH}" --project "${ATTACKSCOUT_PATH}" --fail-on "${ATTACKSCOUT_FAIL_ON}" --no-audit-link ${ATTACKSCOUT_ARGS}
+    - attackscout-agent scan --sysroot "" --db .attackscout-db --root "${ATTACKSCOUT_PATH}" --project "${ATTACKSCOUT_PATH}" --format sarif --output gl-attackscout-agent.sarif ${ATTACKSCOUT_ARGS} || true
+    - attackscout-agent scan --sysroot "" --db .attackscout-db --root "${ATTACKSCOUT_PATH}" --project "${ATTACKSCOUT_PATH}" --format json --output attackscout-agent.json ${ATTACKSCOUT_ARGS} || true
+    - attackscout-agent scan --sysroot "" --db .attackscout-db --root "${ATTACKSCOUT_PATH}" --project "${ATTACKSCOUT_PATH}" --fail-on "${ATTACKSCOUT_FAIL_ON}" --no-audit-link ${ATTACKSCOUT_ARGS}
   artifacts:
     when: always
     paths:

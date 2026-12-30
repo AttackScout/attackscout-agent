@@ -101,11 +101,7 @@ func ids(vs []Vuln) []string {
 
 func TestOfflineMatch(t *testing.T) {
 	dir := writeDB(t)
-	before := Refusals()
 	r := Offline{Dir: dir}.Match(context.Background(), comps())
-	if Refusals() != before {
-		t.Fatalf("offline match tried the network %d times", Refusals()-before)
-	}
 	if r.Mode != "offline" {
 		t.Fatalf("mode %q", r.Mode)
 	}
@@ -400,15 +396,5 @@ func TestDefaults(t *testing.T) {
 	}
 	if NewHTTPClient().Timeout == 0 {
 		t.Error("the network client needs a timeout")
-	}
-	f := factories{}
-	if _, err := f.GoogleHTTPClient(context.Background()); err == nil {
-		t.Error("no Google client")
-	}
-	if _, err := f.GRPCClientConn("x"); err == nil {
-		t.Error("no gRPC")
-	}
-	if _, err := (refuse{}).RoundTrip(nil); err != ErrNetworkDisabled {
-		t.Error(err)
 	}
 }

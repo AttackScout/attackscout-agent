@@ -1,0 +1,94 @@
+{
+ "schema_version": "1.9.2",
+ "id": "USN-7604-1",
+ "published": "2025-06-30T14:47:26Z",
+ "modified": "2026-11-24T14:52:47.787590262Z",
+ "related": [
+  "UBUNTU-CVE-2025-32462",
+  "UBUNTU-CVE-2025-32463"
+ ],
+ "upstream": [
+  "CVE-2025-32462",
+  "CVE-2025-32463",
+  "UBUNTU-CVE-2025-32462",
+  "UBUNTU-CVE-2025-32463"
+ ],
+ "summary": "sudo vulnerabilities",
+ "details": "Rich Mirch discovered that Sudo incorrectly handled the host option. In\nenvironments where per-host rules are configured in the sudoers file, a\nlocal attacker could use this issue to bypass the host r",
+ "affected": [
+  {
+   "package": {
+    "name": "sudo",
+    "ecosystem": "Ubuntu:22.04:LTS",
+    "purl": "pkg:deb/ubuntu/sudo?arch=source&distro=jammy"
+   },
+   "ranges": [
+    {
+     "type": "ECOSYSTEM",
+     "events": [
+      {
+       "introduced": "0"
+      },
+      {
+       "fixed": "1.9.9-1ubuntu2.5"
+      }
+     ]
+    }
+   ],
+   "versions": [
+    "1.9.5p2-3ubuntu2",
+    "1.9.9-1ubuntu2"
+   ],
+   "ecosystem_specific": {
+    "availability": "No subscription required",
+    "binaries": [
+     {
+      "binary_name": "sudo",
+      "binary_version": "1.9.9-1ubuntu2.5"
+     },
+     {
+      "binary_name": "sudo-ldap",
+      "binary_version": "1.9.9-1ubuntu2.5"
+     }
+    ]
+   }
+  },
+  {
+   "package": {
+    "name": "sudo",
+    "ecosystem": "Ubuntu:24.04:LTS",
+    "purl": "pkg:deb/ubuntu/sudo?arch=source&distro=noble"
+   },
+   "ranges": [
+    {
+     "type": "ECOSYSTEM",
+     "events": [
+      {
+       "introduced": "0"
+      },
+      {
+       "fixed": "1.9.15p5-3ubuntu5.24.04.1"
+      }
+     ]
+    }
+   ],
+   "versions": [
+    "1.9.14p2-1ubuntu1",
+    "1.9.15p5-3ubuntu1"
+   ],
+   "ecosystem_specific": {
+    "availability": "No subscription required",
+    "binaries": [
+     {
+      "binary_name": "libnss-sudo",
+      "binary_version": "1.9.15p5-3ubuntu5.24.04.1"
+     },
+     {
+      "binary_name": "sudo",
+      "binary_version": "1.9.15p5-3ubuntu5.24.04.1"
+     }
+    ]
+   }
+  }
+ ]
+}

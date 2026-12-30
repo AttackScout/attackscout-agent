@@ -47,8 +47,10 @@ func Counts(fs []scan.Finding) map[string]int {
 
 func cveLabel(it scan.Item, lang string) string {
 	switch {
-	case it.CVE != "checked":
+	case it.CVE == vulns.StateNotChecked:
 		return i18n.M("report.cve.notchecked").Render(lang)
+	case len(it.Vulns) == 0 && it.CVE == vulns.StatePartial:
+		return i18n.M("report.cve.partial").Render(lang)
 	case len(it.Vulns) == 0:
 		return i18n.M("report.cve.ok").Render(lang)
 	}
@@ -107,6 +109,11 @@ func TextWith(w io.Writer, r scan.Report, version, lang string, o TextOptions) e
 			line += " - " + c.Note.Render(lang)
 		}
 		fmt.Fprintln(&b, line)
+		if c.ID == "vulnerabilities" {
+			for _, g := range r.Gaps {
+				fmt.Fprintf(&b, "      ! %s\n", GapMessage(g).Render(lang))
+			}
+		}
 	}
 
 	if len(r.Items) > 0 {
@@ -114,7 +121,10 @@ func TextWith(w io.Writer, r scan.Report, version, lang string, o TextOptions) e
 		hidden := 0
 		shown := 0
 		for _, it := range r.Items {
-			if (it.Kind == inventory.KindDependency || it.Kind == inventory.KindSystemPackage) && len(it.Vulns) == 0 {
+			if it.Kind == inventory.KindSystemPackage {
+				continue
+			}
+			if it.Kind == inventory.KindDependency && len(it.Vulns) == 0 {
 				if shown >= maxDeps {
 					hidden++
 					continue
@@ -138,13 +148,24 @@ func TextWith(w io.Writer, r scan.Report, version, lang string, o TextOptions) e
 		if hidden > 0 {
 			fmt.Fprintf(&b, "  %s\n", t("report.more-deps", hidden))
 		}
+		if line, ok := systemLine(r); ok {
+			fmt.Fprintf(&b, "  %s\n", line.Render(lang))
+		}
 	}
 
 	fmt.Fprintf(&b, "\n%s\n", t("report.findings"))
 	if len(r.Findings) == 0 {
 		fmt.Fprintf(&b, "  %s\n", t("report.none"))
 	}
-	for _, f := range r.Findings {
+	for _, en := range entries(r) {
+		if en.update != nil {
+			writeUpdate(&b, *en.update, lang)
+			if o.Explain {
+				writeExplain(&b, en.update.findings[0], lang)
+			}
+			continue
+		}
+		f := *en.finding
 		fmt.Fprintf(&b, "  [%s] %s: %s\n", t("sev."+f.Severity.String()), f.ID, f.Title.Render(lang))
 		if f.Path != "" {
 			fmt.Fprintf(&b, "      %s\n", f.Path)
@@ -167,13 +188,11 @@ func TextWith(w io.Writer, r scan.Report, version, lang string, o TextOptions) e
 			fmt.Fprintf(&b, "      %s\n", t("report.epss", f.Vuln.EPSS*100, f.Vuln.EPSSPercentile*100))
 		}
 		if o.Explain {
-			if e, ok := explain(f, lang); ok {
-				fmt.Fprintf(&b, "      %s\n", t("report.kv", t("report.explain.plain"), e.Plain))
-				fmt.Fprintf(&b, "      %s\n", t("report.kv", t("report.explain.risk"), e.Risk))
-				fmt.Fprintf(&b, "      %s\n", t("report.kv", t("report.explain.action"), e.Action))
-				fmt.Fprintf(&b, "      %s\n", t("report.kv", t("report.explain.guide"), e.Guide))
-			}
+			writeExplain(&b, f, lang)
 		}
+	}
+	for _, m := range unfixedLines(r) {
+		fmt.Fprintf(&b, "  %s\n", m.Render(lang))
 	}
 	c := Counts(r.Findings)
 	fmt.Fprintf(&b, "\n%s\n", t("report.summary", c["critical"], c["high"], c["medium"], c["low"], c["info"]))
@@ -199,6 +218,18 @@ func TextWith(w io.Writer, r scan.Report, version, lang string, o TextOptions) e
 	return err
 }
 
+// writeExplain writes the plain-language level of a finding.
+func writeExplain(b *strings.Builder, f scan.Finding, lang string) {
+	e, ok := explain(f, lang)
+	if !ok {
+		return
+	}
+	t := func(key string, args ...any) string { return i18n.M(key, args...).Render(lang) }
+	for _, kv := range [][2]string{{"plain", e.Plain}, {"risk", e.Risk}, {"action", e.Action}, {"guide", e.Guide}} {
+		fmt.Fprintf(b, "      %s\n", t("report.kv", t("report.explain."+kv[0]), kv[1]))
+	}
+}
+
 type jsonCheck struct {
 	ID     string      `json:"id"`
 	Name   string      `json:"name"`
@@ -210,6 +241,7 @@ type jsonComponent struct {
 	inventory.Component
 	Certainty string       `json:"certainty"`
 	CVEStatus string       `json:"cve_status"`
+	OldKernel bool         `json:"old_kernel,omitempty"`
 	Vulns     []vulns.Vuln `json:"vulnerabilities,omitempty"`
 }
 
@@ -247,6 +279,8 @@ type jsonReport struct {
 	Findings    []jsonFinding   `json:"findings"`
 	Summary     map[string]int  `json:"summary"`
 	Unchecked   []string        `json:"cve_unchecked_ecosystems,omitempty"`
+	Gaps        []jsonGap       `json:"cve_gaps,omitempty"`
+	Unfixed     *scan.Unfixed   `json:"cve_without_update,omitempty"`
 	ReadErrors  []string        `json:"read_errors,omitempty"`
 	KEVLoaded   bool            `json:"kev_loaded"`
 	Exploited   int             `json:"known_exploited"`
@@ -256,6 +290,11 @@ type jsonReport struct {
 	Filtered    int             `json:"epss_filtered,omitempty"`
 }
 
+type jsonGap struct {
+	vulns.Gap
+	Message string `json:"message"`
+}
+
 // JSON writes the machine report.
 func JSON(w io.Writer, r scan.Report, version, lang string) error {
 	out := jsonReport{Tool: "attackscout-agent", Version: version, Lang: lang, Generated: r.Generated.Format("2006-01-02T15:04:05Z"),
@@ -263,12 +302,16 @@ func JSON(w io.Writer, r scan.Report, version, lang string) error {
 		Root: r.Root, Nginx: r.Nginx, Apache: r.Apache, Summary: Counts(r.Findings), Unchecked: r.Unchecked,
 		ReadErrors: r.ReadErrors, KEVLoaded: r.KEVLoaded, Exploited: r.Exploited,
 		EPSSLoaded: r.EPSSLoaded, EPSSDate: r.EPSSDate, Hidden: r.BaselineHidden, Filtered: r.EPSSFiltered,
-		Checks: []jsonCheck{}, Components: []jsonComponent{}, Findings: []jsonFinding{}}
+		Unfixed: r.Unfixed,
+		Checks:  []jsonCheck{}, Components: []jsonComponent{}, Findings: []jsonFinding{}}
 	for _, c := range r.Checks {
-		out.Checks = append(out.Checks, jsonCheck{ID: c.ID, Name: i18n.M("check." + c.ID).Render(lang), Status: c.Status, Note: c.Note.Render(lang)})
+		out.Checks = append(out.Checks, jsonCheck{ID: c.ID, Name: i18n.M("check." + c.ID).Render(lang), Status: c.Status, Note: checkNote(r, c, lang)})
+	}
+	for _, g := range r.Gaps {
+		out.Gaps = append(out.Gaps, jsonGap{Gap: g, Message: GapMessage(g).Render(lang)})
 	}
 	for _, it := range r.Items {
-		out.Components = append(out.Components, jsonComponent{Component: it.Component, Certainty: it.Certainty(), CVEStatus: it.CVE, Vulns: it.Vulns})
+		out.Components = append(out.Components, jsonComponent{Component: it.Component, Certainty: it.Certainty(), CVEStatus: it.CVE, OldKernel: it.OldKernel, Vulns: it.Vulns})
 	}
 	for _, f := range r.Findings {
 		jf := jsonFinding{ID: f.ID, Check: f.Check, Severity: f.Severity.String(),

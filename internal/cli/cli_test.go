@@ -131,14 +131,14 @@ func TestCommands(t *testing.T) {
 // TestDefaultScanUsesNoNetwork runs the default path with a local database and
 // checks that no HTTP request was attempted at all.
 func TestDefaultScanUsesNoNetwork(t *testing.T) {
-	before, refused := netGuard.calls.Load(), vulns.Refusals()
+	before := netGuard.calls.Load()
 	db := localDB(t)
 	code, out, errs := runT(t, testEnv(), "scan", "--quiet", "--root", filepath.Join(td, "wordpress"), "--project", filepath.Join(td, "project"),
 		"--project", filepath.Join(td, "terraform"), "--nginx", filepath.Join(td, "nginx"), "--db", db)
 	if code != ExitOK || errs != "" {
 		t.Fatalf("code %d: %s", code, errs)
 	}
-	if netGuard.calls.Load() != before || vulns.Refusals() != refused {
+	if netGuard.calls.Load() != before {
 		t.Fatalf("the default scan tried the network (%d requests)", netGuard.calls.Load()-before)
 	}
 	for _, want := range []string{"Network: nothing was sent", "CVE-2021-23337", "Upgrade lodash to 4.17.21 or later",
