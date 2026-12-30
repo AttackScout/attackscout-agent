@@ -182,15 +182,25 @@ func TestAffectedCMSWithoutPackage(t *testing.T) {
 		packages, root string
 		want           int
 	}{
-		"downloaded":   {libc, site("5.8"), ExitUnknown},
-		"package":      {pkg, site("6.1.6"), ExitOK},
-		"both":         {pkg, site("5.8"), ExitUnknown},
-		"no WordPress": {libc, tree(t, map[string]string{"index.php": "<?php"}), ExitOK},
+		"downloaded":     {libc, site("5.8"), ExitUnknown},
+		"package":        {pkg, site("6.1.6"), ExitOK},
+		"both":           {pkg, site("5.8"), ExitUnknown},
+		"in a directory": {libc, tree(t, map[string]string{"index.php": "", "blog/wp-includes/version.php": "<?php\n$wp_version = '5.8';\n"}), ExitUnknown},
+		"no WordPress":   {libc, tree(t, map[string]string{"index.php": "<?php"}), ExitOK},
 	} {
 		code, out, _ := runT(t, testEnv(), "affected", "CVE-2026-90004", "--sysroot", rootWith(t, debian12, c.packages, ""), "--db", db, "--root", c.root)
 		if code != c.want || code == ExitUnknown && !strings.Contains(out, "WordPress 5.8") {
 			t.Errorf("%s: exit %d, want %d\n%s", name, code, c.want, out)
 		}
+	}
+	// no web root: nothing says that there is no WordPress
+	if code, out, _ := runT(t, testEnv(), "affected", "CVE-2026-90004", "--sysroot", rootWith(t, debian12, libc, ""), "--db", db); code != ExitUnknown || !strings.Contains(out, "--root") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+	// named with --project, or the second site of the server
+	code, out, _ := runT(t, testEnv(), "affected", "CVE-2026-90004", "--sysroot", rootWith(t, debian12, libc, ""), "--db", db, "--project", site("5.8"))
+	if code != ExitUnknown || !strings.Contains(out, "WordPress 5.8") {
+		t.Errorf("exit %d\n%s", code, out)
 	}
 }
 

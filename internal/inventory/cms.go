@@ -64,6 +64,17 @@ func CMS(root string, log *disk.Log) []Component {
 	return out
 }
 
+// located gives the directory of the site to the CMS found there.
+func located(cs []Component, dir string) []Component {
+	for i := range cs {
+		Locate(&cs[i], dir)
+	}
+	return cs
+}
+
+// cmsDirs are the directories that a CMS has: the one above may be a site.
+var cmsDirs = map[string]bool{"wp-includes": true, "core": true, "includes": true, "administrator": true, "app": true, "config": true}
+
 var reHeader = regexp.MustCompile(`(?im)^[\s*#@/]*(Plugin Name|Theme Name|Version):\s*(.+?)\s*$`)
 
 // header reads "Name: value" lines in the first 8 KB of a file.

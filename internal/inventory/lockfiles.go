@@ -201,6 +201,7 @@ type lockReader struct {
 	// members are the parts of the project that a package-lock.json covers,
 	// by directory of the lockfile.
 	members map[string]map[string]bool
+	sites   map[string]bool // where a CMS was looked for
 }
 
 type installed struct{ eco, parent, path, code string }
@@ -224,7 +225,8 @@ func (r *lockReader) covers(d string, i installed) bool {
 
 // Lockfiles reads npm, Yarn (v1 and Berry), pnpm, Composer, pip
 // requirements, Poetry, Bundler, Go modules, Maven and NuGet files under dir with the osv-scalibr extractors.
-// Only the file walk is done here; parsing is left to the library. What could
+// Only the file walk is done here; parsing is left to the library. The CMS
+// installed in a directory below dir are found on the way. What could
 // not be read goes to log. within are the other directories of the same scan.
 func Lockfiles(dir string, log *disk.Log, within ...string) []Component {
 	type source struct {
@@ -240,7 +242,7 @@ func Lockfiles(dir string, log *disk.Log, within ...string) []Component {
 		}
 		exts = append(exts, source{f.eco, e})
 	}
-	r := lockReader{dir: dir, log: log, until: time.Now().Add(treeTime), listed: map[string][]string{}, told: map[string][]string{}, members: map[string]map[string]bool{}}
+	r := lockReader{dir: dir, log: log, until: time.Now().Add(treeTime), listed: map[string][]string{}, told: map[string][]string{}, members: map[string]map[string]bool{}, sites: map[string]bool{}}
 	walk := disk.Walker{Root: dir, MaxDepth: maxLockDepth, MaxFiles: maxEntries, Within: within, Log: log}
 	late := false
 	var err error
@@ -259,6 +261,11 @@ func Lockfiles(dir string, log *disk.Log, within ...string) []Component {
 		}
 		if e.Dir {
 			r.packagesDir(e)
+			if up := filepath.Dir(e.Path); cmsDirs[e.Name] && e.Depth > 0 && !r.sites[up] {
+				// a blog in a directory of the site; Bedrock puts WordPress in web/wp
+				r.sites[up] = true
+				r.out = append(r.out, located(CMS(up, log), up)...)
+			}
 			return !skipDirs.MatchString(e.Name)
 		}
 		if eco := unsupported[e.Name]; eco != "" {

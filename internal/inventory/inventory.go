@@ -207,9 +207,7 @@ func Collect(o Options) Result {
 	for i, d := range dirs {
 		prog("project", i+1, len(dirs), d)
 		before := len(r.Components)
-		if d == o.Root {
-			r.Components = append(r.Components, CMS(d, log)...)
-		}
+		r.Components = append(r.Components, located(CMS(d, log), d)...)
 		deps := Lockfiles(d, log, dirs...)
 		fw := Frameworks(d, deps, log)
 		r.Components = append(r.Components, withoutFrameworks(deps, fw)...)

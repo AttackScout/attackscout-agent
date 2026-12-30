@@ -58,6 +58,7 @@ const (
 	ReasonFailed        = "lookup_failed"   // the data could not be read, see Detail
 	ReasonPartialList   = GapPartialList    // files that do not list every package of the language
 	ReasonNoProject     = "no_project"      // a library, and no directory was read
+	ReasonNoSite        = "no_site"         // a CMS, and no web root was read
 )
 
 // Judgement is the answer of Judge for a CVE that no component matches.

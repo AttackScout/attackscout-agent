@@ -79,6 +79,7 @@ Everything else is "unknown", exit code `3`, with the reasons and where to look 
 | `lookup_failed` | The data could not be read |
 | `incomplete_list` | The CVE concerns a package of this language, and a file of the projects does not list them all (`packages` names the file): `pom.xml`, `.csproj` or `requirements.txt` without the indirect dependencies, `package.json` (and the like), `node_modules`, `vendor` or a Python environment without a lockfile, `.jar` files, published .NET programs, format not read |
 | `no_project` | The CVE concerns a library, and no project of its language was found: name its directory with `--project` or `--root` |
+| `no_site` | The CVE concerns WordPress, Drupal or Joomla, and no web root was found: use `--root` |
 
 Without `reasons`, something could not be read (`read_errors` in JSON names each file or directory, and `cve_gaps` has the reason `unread_files`), the databases are missing, refused, more than 7 days old or partly unreadable, or the distribution is not covered: see `cve_gaps`, and run `db update` (or use `--online`).
 

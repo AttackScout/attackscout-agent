@@ -547,7 +547,7 @@ func detectRoot(nginx, apache string, e env) (root string, others []string) {
 		}
 		if root == "" {
 			root = r
-		} else {
+		} else if !strings.HasPrefix(filepath.ToSlash(r), "/usr/share/nginx/") { // the welcome page of the package
 			others = append(others, r)
 		}
 	}

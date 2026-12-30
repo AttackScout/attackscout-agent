@@ -210,6 +210,10 @@ func notListed(j vulns.Judgement, rep scan.Report, named bool, id, lang string) 
 	concerned := map[string]vulns.Source{}
 	for _, s := range j.Sources {
 		if s.Distro != "" {
+			if !named && rep.Root == "" && len(s.Installed) == 0 && slices.ContainsFunc(s.Packages, reCMS.MatchString) {
+				reasons = append(reasons, explainReason(vulns.Reason{Code: vulns.ReasonNoSite, Ecosystem: s.Ecosystem, Distro: s.Distro}, id, lang))
+				continue
+			}
 			sources = append(sources, s)
 			continue
 		}
@@ -252,6 +256,10 @@ func notListed(j vulns.Judgement, rep scan.Report, named bool, id, lang string) 
 	}
 	return sources, reasons
 }
+
+// reCMS recognizes the packages of the software that is mostly installed without
+// a package, in a web root.
+var reCMS = regexp.MustCompile(`^(wordpress|drupal\d*|joomla)$`)
 
 // lists tells whether one of the installed packages ("lodash 4.17.21") comes
 // from the file. For pip, another requirements.txt of the directory that sets
