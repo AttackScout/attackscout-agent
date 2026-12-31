@@ -290,7 +290,7 @@ func TestReference(t *testing.T) {
 	t.Chdir(filepath.Join(work, "ci", "blog"))
 	hidden("--repository", "--baseline", "ref.json")
 	putAll(t, ".", map[string]string{".env": "x"})
-	if code, out := scan("--repository", "--baseline", "ref.json"); code != ExitFindings || !strings.Contains(out, "web root: .env (") || strings.Contains(out, "public/.env") {
+	if code, out := scan("--repository", "--baseline", "ref.json"); code != ExitFindings || !strings.Contains(out, "web root: .env (") || strings.Count(out, "sensitive-env: Sensitive") != 1 {
 		t.Errorf("a new secret: exit %d\n%s", code, out)
 	}
 
