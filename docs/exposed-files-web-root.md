@@ -6,7 +6,7 @@ A forgotten `.env`, a `backup.sql` or a `.git` directory in the web root can han
 attackscout-agent scan --root /var/www/site
 ```
 
-**Only names are read.** Contents are never opened or printed. The walk goes ten levels deep, stops at 200,000 entries, and does not descend into `node_modules` or `vendor`.
+**Only names are read.** Contents are never opened or printed. The walk goes 64 levels deep, stops at 200,000 entries, and does not descend into `node_modules` or `vendor`. When it reaches a limit, a forbidden directory or a link to a directory elsewhere, the check is `partial` and the report names the place.
 
 ## What is reported
 

@@ -6,7 +6,7 @@ Légende : **marche** (vérifié de bout en bout ou fichiers publics identiques 
 
 ## Tableau des canaux
 
-| # | Canal | État public | Preuve | Prêt en local (0.2.2) | Effort restant | Ce qui demande Simon |
+| # | Canal | État public | Preuve | Prêt en local (0.2.2) | Effort restant | Ce qui demande un mainteneur |
 |---|---|---|---|---|---|---|
 | 1 | GitHub Releases (Windows, macOS, Linux, amd64 et arm64, sommes) | **marche** | v0.2.0 : 6 archives + `checksums.txt`. Sommes recalculées identiques. Binaires Linux amd64 et arm64 lancés dans Alpine (`version` puis `scan`, code 0), Windows amd64 lancé en local. macOS non exécuté (pas de Mac). | Paquets `.deb`, `.rpm`, `.apk`, Arch ajoutés à chaque version | 0 | Pousser le tag `v0.2.2` et publier le brouillon |
 | 2 | Homebrew (tap 0.2.0) | **marche** | `AttackScout/homebrew-tap/Casks/attackscout-agent.rb` en 0.2.0, les 4 sha256 sont ceux de `checksums.txt`. Non exécuté (pas de Mac) ; le cask sous Linux n'a pas été essayé. | Mis à jour par la release | 0 | Aucun (jeton `HOMEBREW_TAP_GITHUB_TOKEN` en secret du dépôt) |
@@ -32,14 +32,14 @@ Les volumes sont des estimations **incertaines** : aucun compteur d'installation
 
 | Priorité | Action | Gain estimé | Effort | Qui |
 |---|---|---|---|---|
-| P0 | Rendre l'image GHCR publique (canal annoncé mais cassé) | Supprime un échec pour chaque utilisateur Docker, GitLab CI et Azure (les modèles CI utilisent l'image) ; 20 à 100 tirages par mois | 5 min | Simon |
-| P0 | Publier 0.2.2 (tag, release, brouillon publié) : paquets Linux, scripts, aide corrigée | Le script et les `.deb`/`.rpm` sont la voie la plus courante pour un outil qui s'installe sur un serveur ; 50 à 200 installations par mois | 10 min | Simon (tag et publication) |
-| P1 | Soumettre winget (0.2.2 via goreleaser, ou 0.2.0 déjà prêt) | Canal Windows par défaut, 20 à 80 installations par mois | 15 min | Simon (fork, jeton, CLA) |
-| P1 | Lister l'action sur la Marketplace GitHub | Visibilité dans la recherche Marketplace, 10 à 50 dépôts par mois | 5 min | Simon |
-| P2 | AUR `attackscout-agent-bin` | 5 à 20 installations par mois | 10 min | Simon (compte AUR) |
-| P2 | npm (`npx attackscout-agent scan`) | 20 à 100 par mois chez les développeurs JavaScript | 1 j | Agent, puis Simon (compte npm) |
-| P2 | Dépôt apt/rpm hébergé | 10 à 50 par mois, mises à jour par `apt upgrade` | 0,5 j | Agent, puis Simon (compte) |
-| P3 | Chocolatey, PyPI/pipx, Nix, snap | Moins de 10 par mois chacun au début | 0,5 à 1 j chacun + revues tierces | Agent, puis Simon |
+| P0 | Rendre l'image GHCR publique (canal annoncé mais cassé) | Supprime un échec pour chaque utilisateur Docker, GitLab CI et Azure (les modèles CI utilisent l'image) ; 20 à 100 tirages par mois | 5 min | Mainteneur |
+| P0 | Publier 0.2.2 (tag, release, brouillon publié) : paquets Linux, scripts, aide corrigée | Le script et les `.deb`/`.rpm` sont la voie la plus courante pour un outil qui s'installe sur un serveur ; 50 à 200 installations par mois | 10 min | Mainteneur (tag et publication) |
+| P1 | Soumettre winget (0.2.2 via goreleaser, ou 0.2.0 déjà prêt) | Canal Windows par défaut, 20 à 80 installations par mois | 15 min | Mainteneur (fork, jeton, CLA) |
+| P1 | Lister l'action sur la Marketplace GitHub | Visibilité dans la recherche Marketplace, 10 à 50 dépôts par mois | 5 min | Mainteneur |
+| P2 | AUR `attackscout-agent-bin` | 5 à 20 installations par mois | 10 min | Mainteneur (compte AUR) |
+| P2 | npm (`npx attackscout-agent scan`) | 20 à 100 par mois chez les développeurs JavaScript | 1 j | Préparation, puis mainteneur (compte npm) |
+| P2 | Dépôt apt/rpm hébergé | 10 à 50 par mois, mises à jour par `apt upgrade` | 0,5 j | Préparation, puis mainteneur (compte) |
+| P3 | Chocolatey, PyPI/pipx, Nix, snap | Moins de 10 par mois chacun au début | 0,5 à 1 j chacun + revues tierces | Préparation, puis mainteneur |
 
 ## Qualité vitrine (0.2.2, en local)
 

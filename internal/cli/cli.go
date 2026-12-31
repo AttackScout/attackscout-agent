@@ -11,10 +11,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/attackscout/attackscout-agent/internal/disk"
 	"github.com/attackscout/attackscout-agent/internal/eol"
 	"github.com/attackscout/attackscout-agent/internal/i18n"
 	"github.com/attackscout/attackscout-agent/internal/inventory"
@@ -69,6 +71,9 @@ type env struct {
 	roots   []string
 	phpDirs []string
 	sysroot string
+	// noRoots tells whether the system has no root certificate, without which
+	// nothing can be downloaded.
+	noRoots func() bool
 	// anonymous sharing (see internal/share)
 	getenv share.Env
 	store  share.Store
@@ -81,7 +86,8 @@ type env struct {
 
 func defaultEnv() env {
 	e := env{exec: inventory.LocalExec, now: time.Now, goos: runtime.GOOS, getwd: os.Getwd,
-		getenv: os.Getenv, store: share.DefaultStore(), send: sendShare,
+		noRoots: vulns.NoRootCertificates,
+		getenv:  os.Getenv, store: share.DefaultStore(), send: sendShare,
 		stdin: os.Stdin, interactive: isTerminal}
 	if e.goos == "windows" {
 		e.nginx = []string{`C:\nginx\conf`}
@@ -101,7 +107,8 @@ const usage = `attackscout-agent checks a website from inside its server. Read o
 
 Usage:
   attackscout-agent scan [flags]       scan the server
-  attackscout-agent affected CVE-ID    tell whether this server is affected by one CVE
+  attackscout-agent affected CVE-ID    tell whether this server is affected by one CVE:
+                                       yes (exit 1), no (0) or cannot tell (3)
   attackscout-agent diff OLD NEW       compare two JSON reports: new, fixed and unchanged findings
   attackscout-agent db update [flags]  download the OSV, CISA KEV, EPSS and end-of-life data (network)
   attackscout-agent share status|on|off  anonymous statistics, only with your consent
@@ -124,13 +131,15 @@ Scan flags:
   --no-audit-link  hide the link to the free external audit (text and markdown)
   --sysroot DIR    where to read the dpkg, rpm and apk databases (default: /)
   --lang LANG      en (default) or fr
-  --online         query api.osv.dev (sends package names, versions and ecosystems only)
+  --online         query api.osv.dev (sends package names, versions and ecosystems only;
+                   "affected" also sends the CVE identifier)
   --explain        explain each finding in plain words (risk, first step, guide)
   --baseline FILE  show only the findings absent from FILE, a previous JSON report
   --min-epss P     hide CVEs whose EPSS score is below P (0 to 1); exploited ones stay
   --share on|off   share an anonymous summary of this run (default: your saved answer, else off)
   --share-preview  print on stderr the anonymous summary that would be shared, send nothing
-  --db DIR         database directory (default: user cache)
+  --db DIR         database directory (default: user cache; for root without HOME,
+                   /var/cache/attackscout-agent)
   --quiet          print nothing on stderr except errors
   --verbose        also print every file read on stderr
 
@@ -141,7 +150,8 @@ diff flags (OLD and NEW are reports of "scan --format json"):
   --lang LANG      en (default) or fr
 
 db update flags (downloads OSV archives, the CISA KEV list and endoflife.date data):
-  --db DIR         database directory (default: user cache)
+  --db DIR         database directory (default: user cache; for root without HOME,
+                   /var/cache/attackscout-agent)
   --ecosystems L   comma-separated OSV ecosystems (default: npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven
                    and the ecosystem of this system: Debian, Ubuntu, Alpine, Red Hat...)
 
@@ -159,7 +169,11 @@ Exit codes:
      db update: a source could not be downloaded
   2  usage error (command, flag, format, severity, language), or the report
      could not be written
-  3  affected: could not tell (CVE databases missing)
+  3  affected: could not tell: no source says that this server is not affected (the
+     distribution has published nothing on this CVE, the kernel is the one of the
+     host, a lockfile or a directory could not be read, CVE databases missing
+     or outdated...). The answer gives the reason and
+     where to look. It never means "not affected".
 
 Examples:
   attackscout-agent db update
@@ -320,18 +334,17 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	if *apache == "" {
 		*apache = firstDir(e.apache)
 	}
+	var others []string
 	if *root == "" {
-		*root = detectRoot(*nginx, *apache, e)
+		*root, others = detectRoot(*nginx, *apache, e)
 	}
-	dbDir := *db
-	if dbDir == "" {
-		dbDir = vulns.DefaultDir()
-	}
-	var m vulns.Matcher = vulns.Offline{Dir: dbDir, Now: e.now()}
+	dirs := withProjects(*root, append(append([]string{}, projects...), others...))
+	dbDir, dbErr := database(*db, *online, stderr)
+	var m vulns.Matcher = vulns.Offline{Dir: dbDir, Err: dbErr, Now: e.now()}
 	if *online {
 		m = onlineMatcher()
 	}
-	o := scan.Options{Root: *root, Projects: projects, Nginx: *nginx, Apache: *apache, Certs: certs,
+	o := scan.Options{Root: *root, Projects: dirs, OtherSites: others, Nginx: *nginx, Apache: *apache, Certs: certs,
 		Now: e.now(), Exec: e.exec, PHPHintDirs: e.phpDirs, Matcher: m, GOOS: e.goos,
 		EOL: eol.Load(dbDir), KEV: vulns.LoadKEV(dbDir), SysRoot: *sysroot,
 		EPSS: func(w map[string]bool) (vulns.EPSS, bool) { return vulns.LoadEPSS(dbDir, w) }}
@@ -339,6 +352,7 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 		_, _ = fmt.Fprintln(stderr, "--quiet and --verbose cannot be used together")
 		return ExitUsage
 	}
+	warnAbsent(stderr, *root, *nginx, *apache, projects, *sysroot)
 	prog := newProgress(stderr, *quiet, *verbose, nil)
 	o.Progress = prog.step
 	rep := scan.Run(context.Background(), o)
@@ -388,8 +402,40 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	return ExitOK
 }
 
+// database returns the directory of the databases, "" when they must not be
+// read; the reason is written on stderr, also with --quiet.
+func database(flag string, online bool, stderr io.Writer) (string, error) {
+	dir, err := flag, error(nil)
+	if dir == "" {
+		dir, err = vulns.DefaultDir()
+	}
+	if err == nil {
+		err = vulns.CheckDir(dir, flag != "")
+	}
+	if err != nil {
+		if !online {
+			_, _ = fmt.Fprintf(stderr, "CVE database not read: %v\n", err)
+		}
+		return "", err
+	}
+	return dir, nil
+}
+
+// warnAbsent names the directories given by the user that cannot be read: the
+// report says it too, but a mistyped path deserves a line of its own.
+func warnAbsent(stderr io.Writer, root, nginx, apache string, projects []string, sysroot string) {
+	for _, d := range append([]string{root, nginx, apache, sysroot}, projects...) {
+		if d == "" {
+			continue
+		}
+		if err := disk.CheckDir(d); err != nil {
+			_, _ = fmt.Fprintln(stderr, disk.Why(d, err).Message().Render("en"))
+		}
+	}
+}
+
 // onlineMatcher is one of the two paths allowed to use the network (--online).
-func onlineMatcher() vulns.Matcher {
+func onlineMatcher() matcher {
 	return vulns.Online{BaseURL: osvAPI, Client: vulns.NewHTTPClient()}
 }
 
@@ -398,10 +444,11 @@ func runDBUpdate(args []string, stdout, stderr io.Writer, e env) int {
 	fs := flag.NewFlagSet("db update", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	db := fs.String("db", "", "")
-	defaults := append([]string{}, inventory.Ecosystems...)
+	var defaults []string
 	if osEco := inventory.OSEcosystem(e.sysroot); osEco != "" {
-		defaults = append(defaults, osEco)
+		defaults = append(defaults, osEco) // the longest first: it is indexed during the other downloads
 	}
+	defaults = append(defaults, inventory.Ecosystems...)
 	ecos := fs.String("ecosystems", strings.Join(defaults, ","), "")
 	fs.Usage = func() {}
 	if code, ok := parseFlags(fs, args, stdout); !ok {
@@ -410,9 +457,16 @@ func runDBUpdate(args []string, stdout, stderr io.Writer, e env) int {
 		}
 		return code
 	}
-	dir := *db
+	dir, err := *db, error(nil)
 	if dir == "" {
-		dir = vulns.DefaultDir()
+		dir, err = vulns.DefaultDir()
+	}
+	if err == nil {
+		err = vulns.CheckDir(dir, *db != "")
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return ExitUsage
 	}
 	var list []string
 	for _, eco := range strings.Split(*ecos, ",") {
@@ -429,16 +483,36 @@ func runDBUpdate(args []string, stdout, stderr io.Writer, e env) int {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	code := ExitOK
+	code, certificates := ExitOK, false
 	for _, k := range keys {
 		if res[k] != nil {
+			certificates = certificates || vulns.CertificateProblem(res[k])
 			_, _ = fmt.Fprintf(stderr, "%s: %v\n", k, res[k])
 			code = ExitFindings
 			continue
 		}
 		_, _ = fmt.Fprintf(stdout, "%s: ok (%s)\n", k, dir)
 	}
+	if certificates {
+		hint := certificatesHint(e)
+		if hint.IsZero() {
+			hint = i18n.M("certs.unknown")
+		}
+		_, _ = fmt.Fprintln(stderr, hint.Render("en"))
+	}
 	return code
+}
+
+// certificatesHint says what to install when this system has no root
+// certificate, the case of the minimal container images; else it is empty.
+func certificatesHint(e env) i18n.Msg {
+	if e.noRoots == nil || !e.noRoots() {
+		return i18n.Msg{}
+	}
+	if cmd := inventory.ReadOSRelease(e.sysroot).InstallCertificates(); cmd != "" {
+		return i18n.M("certs.install", cmd)
+	}
+	return i18n.M("certs.missing")
 }
 
 func firstDir(candidates []string) string {
@@ -463,16 +537,70 @@ func looksLikeSite(dir string) bool {
 }
 
 // detectRoot picks the web root: from the server configuration, then the
-// usual places, then the current directory.
-func detectRoot(nginx, apache string, e env) string {
+// usual places, then the current directory. others are the other sites of the
+// configuration: their packages are read too.
+func detectRoot(nginx, apache string, e env) (root string, others []string) {
 	w := scan.LoadWebConfig(nginx, apache, "")
-	for _, r := range append(append([]string{}, w.Roots...), e.roots...) {
+	for _, r := range w.Roots {
+		switch {
+		case root == "" && looksLikeSite(r):
+			root = r
+		case strings.HasPrefix(filepath.ToSlash(r), "/usr/share/nginx/"): // the welcome page of the package
+		case !noSite(r):
+			others = append(others, r)
+		}
+	}
+	if root != "" {
+		return root, others
+	}
+	for _, r := range e.roots {
 		if looksLikeSite(r) {
-			return r
+			return r, others
 		}
 	}
 	if wd, err := e.getwd(); err == nil && looksLikeSite(wd) {
-		return wd
+		return wd, others
 	}
-	return ""
+	return "", others
+}
+
+// notSites are what a web root holds before a site is installed there, and
+// what the renewal of the certificates leaves.
+var notSites = map[string]bool{"index.nginx-debian.html": true, "50x.html": true, ".well-known": true}
+
+// noSite tells whether a web root of the configuration is absent or empty. One
+// that cannot be read, or without an index file (Rails), is a site.
+func noSite(dir string) bool {
+	if err := disk.CheckDir(dir); err != nil {
+		return disk.IsAbsent(err)
+	}
+	es, err := os.ReadDir(dir)
+	return err == nil && !slices.ContainsFunc(es, func(e os.DirEntry) bool { return !notSites[e.Name()] })
+}
+
+// publicDirs are the names that the frameworks give to the web root inside of
+// the project: public (Laravel, Symfony, Rails), web (Drupal, Yii), pub
+// (Magento), webroot (CakePHP)... The packages are listed one level above.
+var publicDirs = map[string]bool{"public": true, "web": true, "pub": true, "webroot": true, "docroot": true, "wwwroot": true, "dist": true, "build": true}
+
+// projectMarkers tell that a directory is the one of a project.
+var projectMarkers = []string{"composer.json", "composer.lock", "package.json", "Gemfile", "requirements.txt", "pyproject.toml", "go.mod", "pom.xml"}
+
+// withProjects adds the project around each web root to the directories to read.
+func withProjects(root string, dirs []string) []string {
+	out := dirs
+	for _, d := range append([]string{root}, dirs...) {
+		d = filepath.Clean(d)
+		up := filepath.Dir(d)
+		if !publicDirs[strings.ToLower(filepath.Base(d))] || slices.ContainsFunc(out, func(o string) bool { return filepath.Clean(o) == up }) {
+			continue
+		}
+		if slices.ContainsFunc(projectMarkers, func(m string) bool {
+			_, err := os.Stat(filepath.Join(up, m))
+			return !disk.IsAbsent(err)
+		}) {
+			out = append(out, up)
+		}
+	}
+	return out
 }

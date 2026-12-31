@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/attackscout/attackscout-agent/internal/disk"
 	"github.com/attackscout/attackscout-agent/internal/i18n"
 )
 
@@ -17,13 +18,14 @@ const maxPermFindings = 20
 // secretFiles must not be readable by every local user.
 var secretFiles = map[string]bool{"wp-config.php": true, ".env": true, "settings.php": true, "configuration.php": true, "parameters.php": true, "auth.json": true}
 
-// CheckPerms checks Unix permissions under the web root.
-func CheckPerms(root string) []Finding {
-	return CheckPermsFS(os.DirFS(root), root)
+// CheckPerms checks Unix permissions under the web root. log receives what
+// could not be read.
+func CheckPerms(root string, log *disk.Log) []Finding {
+	return CheckPermsFS(os.DirFS(root), root, log)
 }
 
 // CheckPermsFS checks permissions in fsys; root is only used to print paths.
-func CheckPermsFS(fsys fs.FS, root string) []Finding {
+func CheckPermsFS(fsys fs.FS, root string, log *disk.Log) []Finding {
 	var out []Finding
 	extra := map[string]int{}
 	add := func(f Finding) {
@@ -41,20 +43,29 @@ func CheckPermsFS(fsys fs.FS, root string) []Finding {
 	}
 	count := 0
 	_ = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		full := filepath.Join(root, filepath.FromSlash(p))
 		if err != nil {
+			log.Err(full, err)
 			return nil
 		}
 		count++
 		if count > maxFiles {
+			log.Add(disk.Unread{Path: root, Code: disk.Count})
 			return fs.SkipAll
 		}
 		info, err := d.Info()
-		if err != nil || info.Mode()&fs.ModeSymlink != 0 {
+		if err != nil {
+			log.Err(full, err)
+			return nil
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			if st, err := os.Stat(full); err == nil && st.IsDir() && !skipDirs[d.Name()] && !disk.Inside(full, root) {
+				log.Add(disk.Unread{Path: full, Code: disk.Outside})
+			}
 			return nil
 		}
 		mode := info.Mode()
 		perm := mode.Perm()
-		full := filepath.Join(root, filepath.FromSlash(p))
 		switch {
 		case d.IsDir() && perm == 0o777:
 			add(Finding{ID: "perm-dir-777", Severity: High, Path: full,
@@ -74,7 +85,11 @@ func CheckPermsFS(fsys fs.FS, root string) []Finding {
 			add(Finding{ID: "perm-wpconfig-group-writable", Severity: Low, Path: full,
 				Title: i18n.M("perm.wpconfig-gw", p, fmt.Sprintf("%04o", perm)), Fix: i18n.M("fix.perm-wpconfig")})
 		}
-		if d.IsDir() && p != "." && (skipDirs[d.Name()] || strings.Count(p, "/") >= maxDepth) {
+		if d.IsDir() && p != "." && skipDirs[d.Name()] {
+			return fs.SkipDir
+		}
+		if d.IsDir() && strings.Count(p, "/") >= maxDepth {
+			log.Add(disk.Unread{Path: full, Code: disk.Depth})
 			return fs.SkipDir
 		}
 		return nil

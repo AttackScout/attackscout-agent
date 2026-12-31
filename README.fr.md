@@ -3,18 +3,23 @@
 Cet outil vérifie un site web depuis l'intérieur de son serveur. Il complète [AttackScout](https://attackscout.com/fr?utm_source=attackscout-agent&utm_medium=readme&utm_campaign=readme&utm_content=top), qui audite ce qu'Internet voit d'un domaine. Cet outil est à part et gratuit ; il ne fait pas partie du service AttackScout.
 
 [![CI](https://github.com/AttackScout/attackscout-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/AttackScout/attackscout-agent/actions/workflows/ci.yml)
+[![Couverture des tests : 95 %, vérifiée par la CI](https://img.shields.io/badge/couverture-95%25-brightgreen)](https://github.com/AttackScout/attackscout-agent/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/AttackScout/attackscout-agent)](https://github.com/AttackScout/attackscout-agent/releases)
 [![Go Reference](https://pkg.go.dev/badge/github.com/attackscout/attackscout-agent.svg)](https://pkg.go.dev/github.com/attackscout/attackscout-agent)
 [![Licence : MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-[English](README.md) | [Documentation (en anglais)](docs/index.md)
+[English](README.md) | [Documentation (en anglais)](docs/index.md) | **[Jusqu'où va la recherche de CVE, et ce qui a été vérifié (en anglais)](docs/cve-scanning-depth.md)** | [Journal des versions](CHANGELOG.md) | [Signaler une faille](SECURITY.md)
 
 [![PyPI](https://img.shields.io/pypi/v/attackscout)](https://pypi.org/project/attackscout/)
 [![Docker Hub](https://img.shields.io/docker/v/attackscout/agent?sort=semver&label=docker%20hub)](https://hub.docker.com/r/attackscout/agent)
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/install.sh | sh && attackscout-agent db update && attackscout-agent scan --explain --lang fr
+curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/install.sh | sh
+attackscout-agent db update
+attackscout-agent scan --explain --lang fr
 ```
+
+Sans droits d'administrateur, le script installe dans `~/.local/bin` et dit s'il faut ajouter ce dossier à votre `PATH`.
 
 ![attackscout-agent scan --explain sur un site WordPress de test](docs/demo.svg)
 
@@ -26,7 +31,9 @@ curl -fsSL https://raw.githubusercontent.com/AttackScout/attackscout-agent/main/
 - **Expliqué pour tous.** `--explain` ajoute sous chaque constat ce qui pèche en mots simples, le risque pour l'activité, la première action et un guide : pour le développeur, et pour le dirigeant devenu responsable de la sécurité du jour au lendemain.
 - **Priorisé.** Les CVE exploitées activement (liste KEV de la CISA) d'abord, puis par probabilité d'exploitation [EPSS](https://www.first.org/epss/) et score CVSS. `affected CVE-...` répond en une commande à « ce serveur est-il touché par la CVE du jour ? » ; `--baseline` n'affiche que ce qui est nouveau depuis la dernière analyse, et `diff` compare deux rapports (nouveaux, corrigés, inchangés), avec une sortie Markdown prête pour un commentaire de pull request.
 
-> **Utilisateurs d'Ubuntu avec la 0.3.1 ou une version antérieure :** ces versions annonçaient « aucune CVE connue » pour tous les paquets Ubuntu, ce qui était faux. Passez à la 0.3.2, lancez `attackscout-agent db update` et refaites l'analyse ([journal des versions](CHANGELOG.md)).
+> **Utilisateurs d'Ubuntu avec la 0.3.1 ou une version antérieure :** ces versions annonçaient « aucune CVE connue » pour tous les paquets Ubuntu, ce qui était faux. Passez à la 0.3.3, lancez `attackscout-agent db update` et refaites l'analyse ([journal des versions](CHANGELOG.md)).
+>
+> **Tout le monde, jusqu'à la 0.3.2 :** `affected` pouvait répondre « non concerné », et `scan` « ok », pour quelque chose que l'outil n'avait pas regardé : un fichier impossible à lire, un WordPress téléchargé sur wordpress.org, un projet Laravel au-dessus de son dossier `public`, des fichiers `.jar`... La 0.3.3 le lit, ou dit « inconnu » ou « partiel » et nomme l'endroit. Reposez la question pour les CVE qui comptent pour vous.
 
 ## Sommaire
 
@@ -61,13 +68,13 @@ Paquets :
 |---|---|
 | Homebrew (macOS, Linux) | `brew install --cask attackscout/tap/attackscout-agent` |
 | Scoop (Windows) | `scoop bucket add attackscout https://github.com/AttackScout/scoop-bucket` puis `scoop install attackscout-agent` |
-| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.3.2_amd64.deb` (joint à la version) |
-| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.3.2-1.x86_64.rpm` (joint à la version) |
-| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.2_x86_64.apk` (joint à la version) |
-| Go 1.26+ | `go install github.com/attackscout/attackscout-agent@latest` |
-| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.3.2` |
+| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.3.3_amd64.deb` (joint à la version) |
+| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.3.3-1.x86_64.rpm` (joint à la version) |
+| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.3_x86_64.apk` (joint à la version) |
+| Go 1.26.12+ | `go install github.com/attackscout/attackscout-agent@latest` |
+| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.3.3` |
 | winget (Windows) | Bientôt : le paquet n'est pas encore accepté dans `microsoft/winget-pkgs`. En attendant, utilisez le script ou Scoop. |
-| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.3.2`, crochet `attackscout-agent` |
+| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.3.3`, crochet `attackscout-agent` |
 
 Des archives pour Linux, macOS et Windows (amd64 et arm64) et `checksums.txt` sont jointes à chaque [version GitHub](https://github.com/AttackScout/attackscout-agent/releases). Vérifiez l'installation avec `attackscout-agent version`. Détails, installation manuelle et vérification des sommes (en anglais) : [install](docs/install.md).
 
@@ -91,7 +98,7 @@ attackscout-agent scan --root /var/www/site --project /srv/app
 # chaque constat expliqué en mots simples (risque, première action, guide)
 attackscout-agent scan --explain --lang fr
 
-# ce serveur est-il concerné par une CVE ? (code 1 si oui, 0 si non, 3 si impossible à dire)
+# ce serveur est-il concerné par une CVE ? (code 1 si oui, 0 si une source dit non, 3 si impossible à dire)
 attackscout-agent affected CVE-2024-4577 --lang fr
 
 # seulement ce qui est nouveau depuis un rapport de référence, seulement les CVE probablement exploitées
@@ -115,7 +122,7 @@ attackscout-agent badge --report maintenant.json
 La sortie ci-dessous est réelle : elle vient de l'outil lancé sur le faux site WordPress et la configuration nginx du dossier `testdata/` de ce dépôt, sur une machine Windows (d'où la ligne « non applicable » pour les droits ; sous Linux ils sont contrôlés). Elle est abrégée : la liste des constats est coupée là où c'est indiqué.
 
 ```text
-AttackScout agent 0.3.2 - analyse locale, en lecture seule
+AttackScout agent 0.3.3 - analyse locale, en lecture seule
 Réseau : rien n'a été envoyé
 root: wordpress
 nginx: nginx
@@ -124,6 +131,7 @@ Contrôles
   [échec         ] Fin de vie - Table de fin de vie embarquée dans le binaire, datée du 2026-11-25
   [non vérifié   ] CVE (OSV) - CVE non vérifiées pour 5 composants que OSV ne suit pas (WordPress, extensions Joomla, ...)
   [échec         ] Fichiers sensibles
+  [ok            ] Pages phpinfo
   [non applicable] Droits des fichiers - Non applicable sous Windows : les droits Unix n'y existent pas et les ACL ne sont pas lues
   [échec         ] wp-config.php
   [échec         ] Configuration du serveur web
@@ -146,6 +154,7 @@ Constats
   [...]
 
 Bilan : 4 critique, 4 élevé, 5 moyen, 10 faible, 0 info
+Contrôles : 6 complets, 0 partiels, 1 non faits
 Liste KEV de la CISA absente : lancez « attackscout-agent db update » pour signaler les failles exploitées.
 
 Cette analyse voit l'intérieur du serveur. Pour voir ce qu'Internet en voit, lancez l'audit externe gratuit :
@@ -156,9 +165,44 @@ Depuis la 0.2.4, un second lien suit : un compte gratuit sur attackscout.com qui
 
 Avec `--fail-on high`, la même exécution se termine avec le code `1`.
 
+### Ce serveur est-il concerné par la CVE du jour ?
+
+Exemple avec CVE-2026-136270 (glibc, élévation de privilèges, décembre 2026), dans un conteneur d'une image Ubuntu 24.04 de janvier 2026 (`ubuntu:noble-20260113`). La sortie est réelle ; les lignes de `db update` et les deux liens de fin sont retirés :
+
+```text
+$ attackscout-agent db update
+$ attackscout-agent affected CVE-2026-136270 --lang fr
+CVE-2026-136270 : CONCERNÉ (2 composant(s))
+
+  libc-bin 2.39-0ubuntu8.6 (system-package, Ubuntu)
+      trouvé dans : /var/lib/dpkg
+      correctif : Mettez libc-bin à jour en version 2.39-0ubuntu8.13 ou plus récente
+      EPSS : 0.3 % de probabilité d'exploitation sous 30 jours (centile 17)
+      avis : https://osv.dev/vulnerability/UBUNTU-CVE-2026-136270
+
+  libc6 2.39-0ubuntu8.6 (system-package, Ubuntu)
+      trouvé dans : /var/lib/dpkg
+      correctif : Mettez libc6 à jour en version 2.39-0ubuntu8.13 ou plus récente
+      EPSS : 0.3 % de probabilité d'exploitation sous 30 jours (centile 17)
+      avis : https://osv.dev/vulnerability/UBUNTU-CVE-2026-136270
+```
+
+Le code de sortie est `1` ici, `0` quand le serveur n'est pas concerné, `3` quand l'outil ne peut pas le dire.
+
+« Non concerné » demande une source : la fiche de la distribution (ou de npm, PyPI...) le dit, ou la version installée est hors de la plage que donne cette fiche. La réponse nomme cette fiche. Dans tous les autres cas, la réponse est « inconnu », avec la raison et la page à consulter. C'est normal dans ces cas :
+
+- Alpine, Red Hat, AlmaLinux et Rocky Linux ne publient une CVE qu'une fois corrigée : avant, l'outil ne peut pas savoir si vous êtes touché ;
+- la faille est dans le noyau Linux et vous posez la question depuis un conteneur : le noyau est celui de la machine hôte, posez-la là-bas ;
+- le numéro n'est pas dans les données : trop récent, pas encore public, ou sans rapport avec un paquet de votre distribution ;
+- un fichier ou un dossier n'a pas pu être lu : interdit, coupé, trop gros, tube nommé, lien vers un autre endroit, `--project` mal tapé. La réponse le nomme ;
+- le logiciel a été installé sans paquet de la distribution : WordPress téléchargé sur wordpress.org, PHP dans les images Docker officielles, autre dépôt ;
+- la CVE concerne une bibliothèque, et un fichier du projet ne cite pas tous les paquets (`pom.xml`, `requirements.txt` sans `==`, `package.json` ou `node_modules` sans fichier de verrouillage, fichiers `.jar`), ou aucun projet de ce langage n'a été lu.
+
+« Non concerné » porte sur ce que l'outil a lu : les paquets du système, et les projets trouvés ou indiqués avec `--project`. Un programme copié à la main (dans `/opt`, par exemple) n'est pas vu.
+
 ## Ce qu'il contrôle
 
-Chaque constat a un identifiant stable, une sévérité (`info`, `low`, `medium`, `high`, `critical`), un message court et un correctif. Chaque contrôle donne un statut : `pass`, `fail`, `not_applicable` ou `not_checked`. Un contrôle qui n'a pas de sens sur un système est `not_applicable` ; un contrôle qui n'a pas pu s'exécuter est `not_checked`. Aucun des deux n'est affiché comme `pass`.
+Chaque constat a un identifiant stable, une sévérité (`info`, `low`, `medium`, `high`, `critical`), un message court et un correctif. Chaque contrôle donne un statut : `pass`, `fail`, `partial`, `not_applicable` ou `not_checked`. Un contrôle qui n'a pas de sens sur un système est `not_applicable` ; un contrôle qui n'a pas pu s'exécuter est `not_checked` ; un contrôle qui n'a rien trouvé, sans avoir tout lu, est `partial`. Aucun n'est affiché comme `pass`, et le rapport nomme chaque endroit qui n'a pas été lu.
 
 | Contrôle | Ce qui est regardé | Guide (en anglais) |
 |---|---|---|
@@ -177,7 +221,7 @@ Il lit les **fichiers** de certificats sur le disque. Il n'ouvre aucune connexio
 
 | Option | Rôle |
 |---|---|
-| `--root DIR` | Racine web. Par défaut : celle de la configuration nginx / Apache, puis `/var/www/html`, `/srv/www`, `/usr/share/nginx/html`, `/var/www` (`C:\inetpub\wwwroot` sous Windows), puis le répertoire courant s'il ressemble à un site |
+| `--root DIR` | Racine web. Par défaut : celle de la configuration nginx / Apache, puis `/var/www/html`, `/srv/www`, `/usr/share/nginx/html`, `/var/www` (`C:\inetpub\wwwroot` sous Windows), puis le répertoire courant s'il ressemble à un site. Les paquets des autres sites de la configuration sont lus aussi, et ceux du projet situé au-dessus d'un dossier `public`, `web`, `pub`... |
 | `--project DIR` | Répertoire supplémentaire avec des fichiers de verrouillage ou Terraform (répétable) |
 | `--nginx DIR` | Configuration nginx. Par défaut : `/etc/nginx`, `/usr/local/etc/nginx`, `/opt/homebrew/etc/nginx` (`C:\nginx\conf`) |
 | `--apache DIR` | Configuration Apache. Par défaut : `/etc/apache2`, `/etc/httpd`, `/usr/local/etc/httpd`, `/opt/homebrew/etc/httpd` (`C:\Apache24\conf`) |
@@ -190,7 +234,7 @@ Il lit les **fichiers** de certificats sur le disque. Il n'ouvre aucune connexio
 | `--sysroot DIR` | Où lire les bases dpkg, rpm et apk. Par défaut `/` |
 | `--lang en\|fr` | Langue du rapport. Par défaut `en` |
 | `--online` | Cherche les CVE avec api.osv.dev au lieu de la base locale |
-| `--db DIR` | Répertoire des bases (OSV, KEV de la CISA, EPSS, endoflife.date). Par défaut : cache utilisateur + `attackscout-agent` |
+| `--db DIR` | Répertoire des bases (OSV, KEV de la CISA, EPSS, endoflife.date). Par défaut : cache utilisateur + `attackscout-agent` ; pour root sans `HOME`, ou avec le `HOME` d'un autre compte, `/var/cache/attackscout-agent`. Jamais dans `/tmp`. Root refuse une base qu'un autre compte peut modifier |
 | `--explain` | Sous chaque constat : ce qui pèche en mots simples, le risque, la première action et qui prévenir, et un guide. Toujours présent en JSON (`explain`) |
 | `--baseline FILE` | N'affiche que les constats absents de `FILE`, un rapport `--format json` précédent. `--fail-on` ne porte alors que sur les nouveaux constats |
 | `--min-epss P` | Masque les CVE dont le score EPSS est sous `P` (0 à 1, par exemple `0.1`). Les CVE exploitées activement restent affichées |
@@ -200,7 +244,7 @@ Il lit les **fichiers** de certificats sur le disque. Il n'ouvre aucune connexio
 
 Commandes : `scan`, `affected CVE-ID` (`--root`, `--project`, `--db`, `--online`, `--json`, `--lang`), `db update` (`--db`, `--ecosystems` ; par défaut npm, Packagist, PyPI, NuGet, Go, RubyGems, Maven et l'écosystème du système), `share status|on|off`, `init github|gitlab` (`--dir`, `--force`, `--stdout`), `badge` (`--report`, `--format markdown|html|url`), `version`, `help`.
 
-Codes de sortie : `0` succès, `1` un constat atteint `--fail-on` (`affected` : le serveur est concerné ; `db update` : une source a échoué), `2` erreur d'usage, `3` `affected` ne peut pas conclure (bases CVE absentes). Référence complète (en anglais) : [command line](docs/command-line-reference.md).
+Codes de sortie : `0` succès, `1` un constat atteint `--fail-on` (`affected` : le serveur est concerné ; `db update` : une source a échoué), `2` erreur d'usage, `3` `affected` ne peut pas conclure (aucune source n'exclut la CVE : rien de publié par la distribution, noyau de la machine hôte, fichier ou dossier illisible, bases absentes ou trop vieilles...). Dans un script, traitez `3` comme « à vérifier », jamais comme « non concerné ». Référence complète (en anglais) : [command line](docs/command-line-reference.md).
 
 ## Utilisation en CI
 
@@ -221,7 +265,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AttackScout/attackscout-agent@v0.3.2
+      - uses: AttackScout/attackscout-agent@v0.3.3
         with:
           fail-on: high
           args: --lang fr
@@ -229,7 +273,7 @@ jobs:
 
 | Plateforme | Comment | Guide (en anglais) |
 |---|---|---|
-| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.3.2`, alertes dans l'onglet Sécurité | [GitHub Actions](docs/github-actions.md) |
+| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.3.3`, alertes dans l'onglet Sécurité | [GitHub Actions](docs/github-actions.md) |
 | GitLab CI | `include:` de `ci/gitlab/attackscout-agent.gitlab-ci.yml`, artefacts SARIF et JSON | [GitLab CI](docs/gitlab-ci.md) |
 | Azure DevOps | modèle `ci/azure-devops/attackscout-agent.yml` ou tâche `AttackScoutAgent@0` | [Azure DevOps](docs/azure-devops.md) |
 | Autre | `attackscout-agent scan --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
@@ -243,7 +287,7 @@ Sur un serveur, la même commande fonctionne depuis cron ou un script de déploi
 Deux commandes explicites utilisent le réseau, et elles seules :
 
 - `attackscout-agent db update` télécharge les archives OSV (`all.zip`) de chaque écosystème depuis `https://osv-vulnerabilities.storage.googleapis.com`, la liste KEV depuis `https://www.cisa.gov`, les scores EPSS de FIRST depuis `https://epss.empiricalsecurity.com` et les données de `https://endoflife.date`, dans le répertoire de cache de l'utilisateur (`--db` pour le changer). Rien sur votre serveur n'est envoyé.
-- `attackscout-agent scan --online` envoie à `https://api.osv.dev` le **nom, la version et l'écosystème** de chaque paquet, puis récupère le détail des vulnérabilités correspondantes par leur identifiant. Aucun chemin, nom de fichier, nom de machine ni nom de domaine n'est envoyé. Les paquets npm locaux (liens `file:`) ne sont pas envoyés.
+- `attackscout-agent scan --online` envoie à `https://api.osv.dev` le **nom, la version et l'écosystème** de chaque paquet, puis récupère le détail des vulnérabilités correspondantes par leur identifiant. `affected --online` envoie aussi l'identifiant de la CVE demandée. Aucun chemin, nom de fichier, nom de machine ni nom de domaine n'est envoyé. Les paquets npm locaux (liens `file:`) ne sont pas envoyés.
 
 Chaque requête nomme l'outil dans son en-tête `User-Agent`, et rien d'autre : `attackscout-agent/<version> (+https://github.com/AttackScout/attackscout-agent)`. Les exploitants de ces serveurs, et AttackScout pour les statistiques anonymes ci-dessous, savent ainsi quelles versions sont utilisées. Aucun autre identifiant, aucune télémétrie cachée. `badge` et `init` n'utilisent pas le réseau : le badge est une adresse d'image statique calculée sur place, le fichier de CI vient d'un modèle inclus dans le binaire.
 
@@ -267,7 +311,7 @@ Comment c'est garanti : `nonetwork_test.go` analyse chaque fichier source et seu
 
 ### Suis-je concerné par cette CVE ?
 
-`attackscout-agent affected CVE-2024-4577` analyse le serveur et répond en une ligne : concerné (avec le composant, la version, l'endroit où il a été trouvé et la version corrigée), non concerné, ou inconnu quand les bases CVE manquent. Les codes de sortie `1`, `0` et `3` le rendent utilisable dans un script ou un outil de flotte (Ansible, boucle SSH).
+`attackscout-agent affected CVE-2024-4577` analyse le serveur et répond en une ligne : concerné (avec le composant, la version, l'endroit où il a été trouvé et la version corrigée), non concerné (avec la fiche qui le dit), ou inconnu (avec la raison et la page à consulter). Les codes de sortie `1`, `0` et `3` le rendent utilisable dans un script ou un outil de flotte (Ansible, boucle SSH).
 
 ### Comment vérifier la sécurité de mon site web depuis le serveur ?
 
@@ -283,7 +327,7 @@ Rien sur votre serveur sans votre accord : l'analyse par défaut ne fait aucune 
 
 ### Comment repérer des fichiers .env, .git ou de sauvegarde exposés dans la racine web ?
 
-`scan` parcourt la racine web (dix niveaux de profondeur, `node_modules` et `vendor` ignorés) et signale par leur nom les `.env`, `.git/`, dumps SQL, archives, `phpinfo.php`, journaux et clés privées. Il n'ouvre jamais leur contenu. Voir [exposed files](docs/exposed-files-web-root.md) (en anglais).
+`scan` parcourt la racine web (64 niveaux de profondeur, `node_modules` et `vendor` ignorés) et signale par leur nom les `.env`, `.git/`, dumps SQL, archives, `phpinfo.php`, journaux et clés privées. Il n'ouvre jamais leur contenu. Voir [exposed files](docs/exposed-files-web-root.md) (en anglais).
 
 ### Comment vérifier les en-têtes de sécurité (HSTS, CSP) dans nginx ou Apache ?
 
@@ -316,12 +360,19 @@ Cet outil voit l'intérieur de votre serveur. Il ne voit pas ce que voit un visi
 ## Limites
 
 - Paquets système : Ubuntu, Debian, Alpine, Red Hat Enterprise Linux, Rocky Linux et AlmaLinux. Sur toute autre distribution (Fedora, SUSE, Arch, Amazon Linux...), le rapport dit que leurs CVE ne sont pas vérifiées. Ce qui a été comparé aux suivis officiels, et ce qui reste non prouvé : [profondeur des CVE](docs/cve-scanning-depth.md#how-far-the-results-were-verified).
-- Alpine, Red Hat, Rocky Linux et AlmaLinux publient une CVE une fois corrigée : l'outil y trouve les mises à jour manquantes, pas les CVE encore sans correctif.
+- Alpine, Red Hat, Rocky Linux et AlmaLinux publient une CVE une fois corrigée : l'outil y trouve les mises à jour manquantes, pas les CVE encore sans correctif. `scan` n'y affiche jamais « ok » pour le contrôle des CVE, et `affected` répond « inconnu » pour une CVE sans correctif publié. Quand un correctif est publié, la réponse porte sur les paquets que l'avis nomme : un autre paquet qui a la même faille attend peut-être encore le sien.
+- Noyau Linux : l'outil lit les paquets installés et `/proc/sys/kernel/osrelease` (ce qu'affiche `uname -r`). Dans un conteneur, ou avec un noyau fourni par l'hébergeur, il dit que le noyau n'est pas vérifié. Les correctifs à chaud (Livepatch, kpatch) ne sont pas vus : une CVE qu'ils corrigent reste signalée.
+- Une base limitée par `db update --ecosystems` ne connaît que ce qu'elle contient : avec une distribution seule, `affected` répond « inconnu » pour toute CVE qui ne touche pas le serveur, et donne la commande qui ajoute les langages.
+- Un fichier de verrouillage liste aussi les outils de construction. Celui que Drupal livre dans `core/yarn.lock` apporte plus de cent CVE de paquets absents du serveur, à côté de quelques-uns présents (jQuery) : regardez si `core/node_modules` existe.
+- `affected` ne sait pas relier à la CVE un paquet venu d'une autre source quand son nom diffère de celui de la distribution (`docker-ce` et `docker.io`) : il le liste comme « non vérifié » à côté de la réponse.
 - Pour les langages, la comparaison des versions est faite par osv-scalibr : SemVer pour npm, règles Composer pour Packagist, PEP 440 pour PyPI, règles NuGet et Go. Les noms de branches Composer (`dev-main`) ne sont pas comparables.
 - Une contrainte (`requests>=2.20`, référence `.csproj`, Terraform `~> 5.0`) est remplacée par sa plus petite version : certitude `medium`.
-- `vendor/composer/installed.json` n'est pas lu : `composer.lock` l'est.
+- `vendor/composer/installed.json` et le contenu de `node_modules` ne sont pas lus : `composer.lock`, `package-lock.json`, `yarn.lock` et `pnpm-lock.yaml` le sont. Sans eux, et avec les formats que l'outil ne lit pas (`bun.lock`, `uv.lock`, `Pipfile.lock`, Gradle...), le rapport dit quels paquets sont laissés de côté.
+- `pom.xml`, `.csproj` et un `requirements.txt` dont les versions ne sont pas toutes fixées ne citent pas les dépendances indirectes : le rapport le dit, et `affected` répond « inconnu » quand la CVE concerne ce langage.
+- Ce qui est copié à la main n'est pas vu : un programme dans `/opt`, une bibliothèque dans un programme compilé, un `jquery.min.js`. Les fichiers `.jar`, les programmes .NET publiés (`*.deps.json`) et les environnements Python ne sont pas ouverts : le rapport le dit.
+- Un seul site est contrôlé pour les fichiers exposés, les pages phpinfo, les droits et `wp-config.php` : celui de `--root`, ou le premier de la configuration nginx ou Apache. Le rapport nomme les autres, et ces contrôles sont alors `partial` : lancez `scan --root` pour chacun.
+- Les liens sont suivis dans le dossier donné, pas au-dehors : indiquez l'autre endroit avec `--project` pour ses paquets, avec `--root` pour les autres contrôles. Le rapport cite les liens laissés de côté.
 - OSV ne couvre ni les extensions et thèmes WordPress, ni les extensions Joomla, ni les numéros de version de PHP, nginx et Apache : ils ne sont contrôlés que pour la fin de vie, et signalés « CVE non vérifiées ». Les versions de PHP, nginx et Apache fournies par la distribution sont vérifiées via leur paquet dpkg / rpm / apk.
-- Les versions d'un `pom.xml` définies par des propriétés ou un POM parent sont ignorées : aucune résolution réseau.
 - Terraform et OpenTofu : les versions sont listées, la configuration n'est pas analysée. [tfsec](https://github.com/aquasecurity/tfsec) et [Checkov](https://github.com/bridgecrewio/checkov) le font.
 - Sans `db update`, la table de fin de vie est aussi récente que la version que vous utilisez.
 - Les droits ne sont pas contrôlés sous Windows.
@@ -334,6 +385,9 @@ go vet ./...
 ```
 
 Les jeux d'essai sont dans `testdata/` (faux sites WordPress, Drupal, Joomla et PrestaShop, configurations nginx, Apache et IIS, fichiers de verrouillage, fichiers Terraform). Les tests n'utilisent jamais le réseau : `db update` et `--online` sont testés contre des serveurs `httptest` locaux.
+
+<!-- Questionnaire : ligne à retirer après le 15/01/2027. -->
+Comment suivez-vous vos serveurs ? [10 questions, 3 minutes, anonyme](https://forms.gle/68V2AeerXr2LGcEU6) : les réponses nous aident à décider de la suite de cet outil.
 
 ## Licence
 

@@ -19,7 +19,7 @@ Without a local database and without `--online`, the report says "CVEs not check
 | RubyGems | `Gemfile.lock` |
 | Go | `go.mod`, `go.sum` (when alone), Terraform and OpenTofu providers |
 | NuGet | `packages.lock.json`, `packages.config`, `*.csproj` |
-| Maven | `pom.xml` (literal versions) |
+| Maven | `pom.xml` (direct dependencies) |
 | Ubuntu, Debian | dpkg database (`/var/lib/dpkg/status`) |
 | Red Hat Enterprise Linux, Rocky Linux, AlmaLinux | rpm database (`/var/lib/rpm`) |
 | Alpine | apk database (`/lib/apk/db/installed`) |
@@ -44,7 +44,7 @@ The tool lists versions, it does not analyse the configuration. Providers come f
 
 ## What is not covered
 
-OSV does not track WordPress core, plugins and themes, Joomla extensions, Drupal 7 modules or PHP itself. They are listed with "CVEs not checked", never "no CVE". Their versions are still checked for [end of life](end-of-life-software.md). `vendor/composer/installed.json` is not read: `composer.lock` is.
+OSV does not track WordPress core, plugins and themes, Joomla extensions, Drupal 7 modules or PHP itself. They are listed with "CVEs not checked", never "no CVE". Their versions are still checked for [end of life](end-of-life-software.md). `vendor/composer/installed.json` is not read: `composer.lock` is. What could not be read, and the packages left out, are named in the report: see [what could not be read](cve-scanning-depth.md#what-could-not-be-read).
 
 Online or offline? See [network and offline use](offline-and-network.md).
 

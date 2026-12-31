@@ -5,13 +5,20 @@
 package inventory
 
 import (
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/osv-scalibr/extractor"
+
+	"github.com/attackscout/attackscout-agent/internal/disk"
 )
 
 // Kinds of components.
@@ -123,13 +130,23 @@ func (c Component) Pkg() *extractor.Package {
 // Exec runs a local command and returns its output. It never touches the network.
 type Exec func(name string, args ...string) (string, error)
 
+// execTime is the time left to a command to print its version.
+var execTime = 10 * time.Second
+
 // LocalExec runs a command found in PATH, if any.
 func LocalExec(name string, args ...string) (string, error) {
 	p, err := exec.LookPath(name)
 	if err != nil {
 		return "", err
 	}
-	out, err := exec.Command(p, args...).CombinedOutput() //nolint:gosec // fixed commands only
+	ctx, cancel := context.WithTimeout(context.Background(), execTime)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, p, args...) //nolint:gosec // fixed commands only
+	cmd.WaitDelay = time.Second
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	}
 	return string(out), err
 }
 
@@ -149,12 +166,16 @@ type Options struct {
 	// "project" (n of total, directory) and "file" (each file a component
 	// was read from).
 	Progress func(step string, n, total int, detail string)
+
+	log *disk.Log
 }
 
-// Result is the inventory and the errors met while reading lockfiles.
+// Result is the inventory, and what could not be read.
 type Result struct {
 	Components []Component
-	Errors     []string
+	// Missing lists the files and the directories that were not read, or not
+	// completely: the components that they hold are not in the inventory.
+	Missing []disk.Unread
 	// Unread names the system whose packages could not be listed: package
 	// database unreadable, or of a kind that this tool does not know. Empty when
 	// they were, or when there is no system to look at.
@@ -171,33 +192,31 @@ func Collect(o Options) Result {
 	if o.Exec == nil {
 		o.Exec = func(string, ...string) (string, error) { return "", os.ErrNotExist }
 	}
+	log := &disk.Log{}
+	o.log = log
+	o.Exec = watched(o.Exec, log)
 	prog("runtimes", 0, 0, "")
 	r.Components = append(r.Components, Runtimes(o)...)
 	r.Components = append(r.Components, WebServers(o.Exec)...)
 	prog("system", 0, 0, o.SysRoot)
-	sys, err := SystemPackages(o.SysRoot)
-	if err != nil {
-		r.Errors = append(r.Errors, err.Error())
-	}
+	sys, complete := SystemPackages(o.SysRoot, log)
 	r.Components = append(r.Components, sys...)
-	if len(sys) == 0 || err != nil {
+	if len(sys) == 0 || !complete {
 		r.Unread = ReadOSRelease(o.SysRoot).Name
 	}
 	dirs := dedupe(append([]string{o.Root}, o.Projects...))
 	for i, d := range dirs {
 		prog("project", i+1, len(dirs), d)
 		before := len(r.Components)
-		if d == o.Root {
-			r.Components = append(r.Components, CMS(d)...)
+		r.Components = append(r.Components, located(CMS(d, log), d)...)
+		var deps []Component
+		if !insideAnother(d, dirs) {
+			deps = Lockfiles(d, log, dirs...)
 		}
-		deps, err := Lockfiles(d)
-		if err != nil {
-			r.Errors = append(r.Errors, err.Error())
-		}
-		fw := Frameworks(d, deps)
+		fw := Frameworks(d, deps, log)
 		r.Components = append(r.Components, withoutFrameworks(deps, fw)...)
 		r.Components = append(r.Components, fw...)
-		r.Components = append(r.Components, Terraform(d)...)
+		r.Components = append(r.Components, Terraform(d, log)...)
 		seen := map[string]bool{}
 		for _, c := range r.Components[before:] {
 			if c.Source != "" && !seen[c.Source] {
@@ -211,7 +230,46 @@ func Collect(o Options) Result {
 	for i := range r.Components {
 		Locate(&r.Components[i], o.Root)
 	}
+	r.Missing = log.List()
 	return r
+}
+
+var reAnyVersion = regexp.MustCompile(`\d+\.\d+`)
+
+// watched records the commands that are there and do not give their version.
+// "reg" fails when the key does not exist, which is an answer.
+func watched(run Exec, log *disk.Log) Exec {
+	return func(name string, args ...string) (string, error) {
+		out, err := run(name, args...)
+		if err == nil || name == "reg" || reAnyVersion.MatchString(out) ||
+			errors.Is(err, exec.ErrNotFound) || errors.Is(err, exec.ErrDot) || errors.Is(err, os.ErrNotExist) {
+			return out, err
+		}
+		log.Add(disk.Unread{Path: strings.Join(append([]string{name}, args...), " "), Code: disk.Command, Detail: err.Error()})
+		return out, err
+	}
+}
+
+// insideAnother tells whether the lockfiles of d are read with the ones of
+// another directory: /srv/app/web with /srv/app. Read alone, the composer.json of
+// the modules would have no lockfile: it is one level above.
+func insideAnother(d string, dirs []string) bool {
+	real, err := filepath.EvalSymlinks(d)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(dirs, func(o string) bool {
+		up, err := filepath.EvalSymlinks(o)
+		if err != nil {
+			return false
+		}
+		rel, err := filepath.Rel(up, real)
+		if err != nil || rel == "." {
+			return false
+		}
+		parts := strings.Split(filepath.ToSlash(rel), "/")
+		return parts[0] != ".." && !filepath.IsAbs(rel) && len(parts) < maxLockDepth && !slices.ContainsFunc(parts, skipDirs.MatchString)
+	})
 }
 
 // withoutFrameworks drops the lockfile entries promoted to frameworks.
@@ -271,18 +329,6 @@ func kindRank(k string) int {
 		}
 	}
 	return len(kindOrder)
-}
-
-// readSmall reads a regular file of at most 1 MB.
-func readSmall(path string) ([]byte, error) {
-	st, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !st.Mode().IsRegular() || st.Size() > 1<<20 {
-		return nil, os.ErrInvalid
-	}
-	return os.ReadFile(path)
 }
 
 // Locate fills InstallPath and DetectedBy from Source, without overwriting

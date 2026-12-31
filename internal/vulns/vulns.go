@@ -9,13 +9,10 @@ package vulns
 import (
 	"archive/zip"
 	"context"
-	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash/crc32"
-	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -122,13 +119,22 @@ func (r *Result) failed(code, eco string, comps []inventory.Component, idx []int
 	r.gap(g, idx...)
 }
 
-// unsupported records the system packages of a distribution without data.
+// unsupported records the system packages of a distribution without data, and
+// the packages of the projects without a version.
 func (r *Result) unsupported(comps []inventory.Component) {
 	for i, c := range comps {
+		if versionless(c) {
+			r.gap(Gap{Code: GapVersion, Ecosystem: c.Ecosystem, Names: []string{c.Name}}, i)
+		}
 		if c.Kind == inventory.KindSystemPackage && c.Ecosystem == "" {
 			r.gap(Gap{Code: GapDistro, Distro: c.Distro}, i)
 		}
 	}
+}
+
+// versionless: the package is there, and no file says in which version.
+func versionless(c inventory.Component) bool {
+	return c.Ecosystem != "" && c.Package != "" && c.Version == ""
 }
 
 func (r *Result) old(kernels map[int]bool) {
@@ -142,6 +148,12 @@ type Matcher interface {
 	Match(ctx context.Context, comps []inventory.Component) Result
 }
 
+// Judge looks for what allows the answer "not affected" by a CVE that no
+// component matches. running is the version of the kernel that runs.
+type Judge interface {
+	Judge(ctx context.Context, id string, comps []inventory.Component, running string) (Judgement, error)
+}
+
 // ArchivePath is where the library keeps the archive of an ecosystem.
 func ArchivePath(dir, eco string) string {
 	return filepath.Join(dir, "osv-scalibr", eco, "all.zip")
@@ -150,19 +162,13 @@ func ArchivePath(dir, eco string) string {
 // NewHTTPClient returns the client of the two network paths.
 func NewHTTPClient() *http.Client { return &http.Client{Timeout: 10 * time.Minute} }
 
-// DefaultDir is the user cache directory for the OSV archives.
-func DefaultDir() string {
-	d, err := os.UserCacheDir()
-	if err != nil {
-		d = os.TempDir()
-	}
-	return filepath.Join(d, "attackscout-agent")
-}
-
 // Offline matches against archives downloaded earlier by Update. It never
 // downloads anything.
 type Offline struct {
 	Dir string
+	// Err is why the database must not be read (see CheckDir): every ecosystem
+	// is then "not checked".
+	Err error
 	Now time.Time // to tell the age of the database; zero means now
 }
 
@@ -179,6 +185,10 @@ func (o Offline) Match(ctx context.Context, comps []inventory.Component) Result 
 	}
 	sort.Strings(ecos)
 	for _, eco := range ecos {
+		if o.Err != nil {
+			r.failed(GapRefused, eco, comps, groups[eco], o.Err)
+			continue
+		}
 		if _, err := os.Stat(ArchivePath(o.Dir, eco)); err != nil {
 			r.failed(GapNoDatabase, eco, comps, groups[eco], errNoDatabase)
 			continue
@@ -300,21 +310,22 @@ func matchLibrary(ctx context.Context, x index, comps []inventory.Component, idx
 	}); err != nil {
 		return err
 	}
+	if len(records) < len(ids) {
+		return errDamaged
+	}
 	for _, i := range idx {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		c := comps[i]
 		p := c.Pkg()
-		if isLocal(p) {
+		if isLocal(p) || versionless(c) {
 			continue
 		}
 		var candidates []*osvpb.Vulnerability
 		for _, k := range libraryKeys(c) {
 			for _, w := range rows[k] {
-				if v := records[w.id]; v != nil {
-					candidates = append(candidates, v)
-				}
+				candidates = append(candidates, records[w.id])
 			}
 		}
 		for _, v := range osvlocal.VulnerabilitiesAffectingPackage(candidates, p) {
@@ -359,7 +370,7 @@ func sortByID(vs []Vuln) {
 func byEcosystem(comps []inventory.Component) map[string][]int {
 	out := map[string][]int{}
 	for i, c := range comps {
-		if c.Ecosystem != "" && c.Package != "" && c.Version != "" {
+		if c.Ecosystem != "" && c.Package != "" {
 			out[c.Ecosystem] = append(out[c.Ecosystem], i)
 		}
 	}
@@ -372,6 +383,9 @@ func runLibrary(ctx context.Context, e enricher.Enricher, comps []inventory.Comp
 	inv := &scalibrinv.Inventory{}
 	where := map[*extractor.Package][]int{}
 	for _, i := range idx {
+		if versionless(comps[i]) {
+			continue
+		}
 		p := comps[i].Pkg()
 		if _, ok := where[p]; !ok {
 			inv.Packages = append(inv.Packages, p)
@@ -394,82 +408,71 @@ func runLibrary(ctx context.Context, e enricher.Enricher, comps []inventory.Comp
 
 // Update downloads the OSV archive of each ecosystem into dir and indexes it.
 // It is called by "db update" only. The archive is checked before it replaces
-// the previous one.
+// the previous one. An archive is indexed while the next one is downloaded.
 func Update(ctx context.Context, dir, remote string, c *http.Client, ecosystems []string) map[string]error {
 	out := map[string]error{}
+	now := time.Now().UTC()
+	jobs := make(chan string, len(ecosystems))
+	indexes := make(chan map[string]error)
+	go func() {
+		done := map[string]error{}
+		for eco := range jobs {
+			done[eco] = indexUpdate(dir, eco, now)
+		}
+		indexes <- done
+	}()
 	for _, eco := range ecosystems {
-		out[eco] = update(ctx, dir, remote, c, eco)
+		if _, ok := out[eco]; ok {
+			continue // asked twice
+		}
+		changed, err := fetch(ctx, dir, remote, c, eco, now)
+		out[eco] = err
+		if changed {
+			jobs <- eco
+		}
 	}
+	close(jobs)
+	maps.Copy(out, <-indexes)
 	return out
 }
 
-func update(ctx context.Context, dir, remote string, c *http.Client, eco string) error {
+// fetch downloads an archive, unless it is up to date, and tells whether its
+// index is to be made.
+func fetch(ctx context.Context, dir, remote string, c *http.Client, eco string, now time.Time) (bool, error) {
 	path := ArchivePath(dir, eco)
 	u := strings.TrimSuffix(remote, "/") + "/" + url.PathEscape(eco) + "/all.zip"
-	now := time.Now().UTC()
-	if upToDate(ctx, c, u, path) {
+	r := askRemote(ctx, c, u)
+	if r.sameFile(path) {
 		// nothing new: the data is as recent as today's
 		_ = os.Chtimes(path, now, now)
 		if x, ok := loadIndex(dir, eco); ok {
 			x.meta.Updated = now
-			return writeMeta(indexDir(dir, eco), x.meta)
+			return false, writeMeta(indexDir(dir, eco), x.meta)
 		}
-	} else {
-		tmp := path + ".new"
-		err := download(ctx, c, u, tmp)
-		if err == nil {
-			var z *zip.ReadCloser
-			if z, err = zip.OpenReader(tmp); err == nil {
-				_ = z.Close()
-				err = os.Rename(tmp, path)
-			}
-		}
-		if err != nil {
-			_ = os.Remove(tmp)
-			return err
+		return true, nil
+	}
+	tmp := path + ".new"
+	err := downloadArchive(ctx, c, u, tmp, r)
+	if err == nil {
+		var z *zip.ReadCloser
+		if z, err = zip.OpenReader(tmp); err == nil {
+			_ = z.Close()
+			err = os.Rename(tmp, path)
 		}
 	}
+	if err != nil {
+		_ = os.Remove(tmp)
+		return false, err
+	}
+	return true, nil
+}
+
+func indexUpdate(dir, eco string, now time.Time) error {
 	x, err := makeIndex(dir, eco, now)
 	if err == nil && x.meta.Unreadable > 0 {
 		err = fmt.Errorf("%d records of %d cannot be read (%s): some CVEs may be missing", x.meta.Unreadable, x.meta.Records, x.meta.UnreadableID[0])
 	}
 	return err
-}
-
-// upToDate compares the CRC32C of the local archive with the X-Goog-Hash
-// header of the remote one, to skip a download that would change nothing.
-func upToDate(ctx context.Context, c *http.Client, u, path string) bool {
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	h := crc32.New(crc32.MakeTable(crc32.Castagnoli))
-	_, err = io.Copy(h, f)
-	_ = f.Close()
-	if err != nil {
-		return false
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, u, nil)
-	if err != nil {
-		return false
-	}
-	req.Header.Set("User-Agent", UserAgent)
-	resp, err := c.Do(req)
-	if err != nil {
-		return false
-	}
-	_ = resp.Body.Close()
-	sum := make([]byte, 4)
-	binary.BigEndian.PutUint32(sum, h.Sum32())
-	want := "crc32c=" + base64.StdEncoding.EncodeToString(sum)
-	for _, v := range resp.Header.Values("X-Goog-Hash") {
-		for _, part := range strings.Split(v, ",") {
-			if strings.TrimSpace(part) == want {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // Convert turns an OSV record into a Vuln for component c.

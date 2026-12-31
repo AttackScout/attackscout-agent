@@ -55,7 +55,13 @@ const kevSudo = `{"vulnerabilities":[{"cveID":"CVE-2025-32463","dateAdded":"2025
 
 // distroDB writes the archive of an ecosystem and the KEV list, dated two days
 // before the clock of testEnv.
+// The archives of the languages are there too, as after "db update".
 func distroDB(t *testing.T, eco, dir string, extra map[string]string) string {
+	t.Helper()
+	return languages(t, distroOnly(t, eco, dir, extra))
+}
+
+func distroOnly(t *testing.T, eco, dir string, extra map[string]string) string {
 	t.Helper()
 	db := t.TempDir()
 	write := func(p string, data []byte) {

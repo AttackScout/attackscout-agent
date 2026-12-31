@@ -17,10 +17,9 @@ import (
 const soonDays = 90
 
 // CheckEOL looks up the end of life of runtimes, CMS and frameworks. It
-// returns the findings and how many components were looked up.
-func CheckEOL(comps []inventory.Component, t *eol.Table, now time.Time) ([]Finding, int) {
-	var out []Finding
-	n := 0
+// returns the findings, how many components were looked up, and how many
+// versions the table does not have.
+func CheckEOL(comps []inventory.Component, t *eol.Table, now time.Time) (out []Finding, n, unknown int) {
 	for i := range comps {
 		c := comps[i]
 		if c.Product == "" || c.Version == "" {
@@ -33,6 +32,7 @@ func CheckEOL(comps []inventory.Component, t *eol.Table, now time.Time) ([]Findi
 		f := base
 		switch {
 		case !st.Known:
+			unknown++
 			f.ID, f.Severity, f.Title = c.Product+"-version", Info, i18n.M("eol.unknown", c.Name, c.Version)
 			out = append(out, f)
 			continue
@@ -70,7 +70,7 @@ func CheckEOL(comps []inventory.Component, t *eol.Table, now time.Time) ([]Findi
 			out = append(out, f)
 		}
 	}
-	return out, n
+	return out, n, unknown
 }
 
 func toSeverity(s string) Severity {
@@ -205,14 +205,7 @@ func cveFinding(c *inventory.Component, v vulns.Vuln) Finding {
 		score = strconv.FormatFloat(v.Score, 'f', 1, 64)
 	}
 	f.Title = i18n.M("cve.title", c.Name, c.Version, v.CVE(), score, v.Summary)
-	switch {
-	case v.Fixed != "":
-		f.Fix = i18n.M("cve.fix", c.Name, v.Fixed)
-	case v.FixedPro != "":
-		f.Fix = i18n.M("cve.fix.pro", c.Name, v.FixedPro)
-	default:
-		f.Fix = i18n.M("cve.nofix", c.Name)
-	}
+	f.Fix = Fix(*c, v)
 	return f
 }
 
@@ -273,6 +266,63 @@ func CountUnfixed(items []Item) *Unfixed {
 		return nil
 	}
 	return u
+}
+
+// kernelGap says when the packages do not tell which kernel runs: it is the
+// one of the host in a container, and a server keeps the old one until it
+// restarts.
+func kernelGap(items []Item, running string) (vulns.Gap, bool) {
+	var g vulns.Gap
+	system, runs, old := false, false, false
+	var images []string
+	for _, it := range items {
+		if it.Kind != inventory.KindSystemPackage || it.Ecosystem == "" {
+			continue
+		}
+		if !system {
+			system, g = true, vulns.Gap{Ecosystem: it.Ecosystem, Distro: it.Distro, Kernel: running}
+		}
+		if inventory.IsKernelImage(it.Name) {
+			images = append(images, it.Name+" "+it.Version)
+			if it.Runs(running) {
+				runs, old = true, it.OldKernel
+			}
+		}
+	}
+	switch {
+	case !system:
+		return g, false
+	case len(images) == 0:
+		g.Code = vulns.GapNoKernel
+	case running == "" || runs && !old:
+		return g, false
+	case runs:
+		g.Code = vulns.GapRestart
+	default:
+		g.Code = vulns.GapKernel
+	}
+	return g, true
+}
+
+// noFix is the advice for a CVE without a fixed version: nobody replaces a
+// kernel.
+func noFix(c inventory.Component) i18n.Msg {
+	source := c.SourceName()
+	if c.Kind == inventory.KindSystemPackage && (inventory.IsKernel(c.Name) || inventory.IsKernelImage(c.Name) || source == "linux" || source == "kernel") {
+		return i18n.M("cve.nofix.kernel", c.Name)
+	}
+	return i18n.M("cve.nofix", c.Name)
+}
+
+// Fix is the advice of a vulnerable component.
+func Fix(c inventory.Component, v vulns.Vuln) i18n.Msg {
+	switch {
+	case v.Fixed != "":
+		return i18n.M("cve.fix", c.Name, v.Fixed)
+	case v.FixedPro != "":
+		return i18n.M("cve.fix.pro", c.Name, v.FixedPro)
+	}
+	return noFix(c)
 }
 
 // ExploitedUnfixed adds a finding for each CVE exploited in the wild that

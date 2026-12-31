@@ -5,12 +5,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/attackscout/attackscout-agent/internal/disk"
 )
 
 func TestLockfilesMoreEcosystems(t *testing.T) {
-	deps, err := Lockfiles(filepath.Join(td, "project-more"))
-	if err != nil {
-		t.Fatal(err)
+	log := &disk.Log{}
+	deps := Lockfiles(filepath.Join(td, "project-more"), log)
+	for _, u := range log.List() {
+		if u.Code != disk.DirectOnly {
+			t.Errorf("%+v", u)
+		}
 	}
 	for _, want := range []struct{ name, version, eco string }{
 		{"django", "3.2.0", EcoPyPI},                                // poetry.lock
@@ -37,18 +42,16 @@ func TestLockfilesMoreEcosystems(t *testing.T) {
 }
 
 func TestGoSum(t *testing.T) {
-	if GoSum(filepath.Join(td, "missing", "go.sum")) != nil {
-		t.Error("missing file")
-	}
 	if !semverLess("1.6.0", "1.10.0") || semverLess("1.10.0", "1.9.1") || !semverLess("1.2", "1.2.1") {
 		t.Error("semverLess")
 	}
 }
 
 func TestSystemPackages(t *testing.T) {
-	deb, err := SystemPackages(filepath.Join(td, "sysroot-debian"))
-	if err != nil {
-		t.Fatal(err)
+	log := &disk.Log{}
+	deb, complete := SystemPackages(filepath.Join(td, "sysroot-debian"), log)
+	if !complete {
+		t.Fatalf("%+v", log.List())
 	}
 	c := find(deb, "openssl")
 	if c == nil || c.Version != "3.0.11-1~deb12u1" || c.Ecosystem != "Debian" || c.Kind != KindSystemPackage || c.Raw == nil {
@@ -57,14 +60,14 @@ func TestSystemPackages(t *testing.T) {
 	if find(deb, "removed-pkg") != nil {
 		t.Error("a removed package is not installed")
 	}
-	apk, err := SystemPackages(filepath.Join(td, "sysroot-alpine"))
-	if err != nil {
-		t.Fatal(err)
+	apk, complete := SystemPackages(filepath.Join(td, "sysroot-alpine"), log)
+	if !complete {
+		t.Fatalf("%+v", log.List())
 	}
 	if c := find(apk, "musl"); c == nil || c.Version != "1.2.4-r2" || c.Ecosystem != "Alpine" {
 		t.Fatalf("apk: %+v", apk)
 	}
-	if none, err := SystemPackages(""); none != nil || err != nil {
+	if none, complete := SystemPackages("", log); none != nil || !complete {
 		t.Error("empty sysroot must be skipped")
 	}
 	if got := OSEcosystem(filepath.Join(td, "sysroot-debian")); got != "Debian" {

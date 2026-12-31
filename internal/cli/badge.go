@@ -15,7 +15,8 @@ const badgeUsage = `usage: attackscout-agent badge [--report FILE] [--format mar
 Prints the code of a README badge that links to attackscout-agent. Nothing is
 downloaded: the badge is a static shields.io image computed here.
   --report FILE   show the state of a JSON report ("scan --format json"):
-                  "no high finding", "2 high", "1 critical"
+                  "no high finding", "2 high", "1 critical"; yellow when the
+                  CVEs were not checked or something could not be read
   --format F      markdown (default), html or url (the image address only)
 Coming soon: --domain, the free grade badge of your domain on attackscout.com.
 `
@@ -44,9 +45,9 @@ func badgeImage(label, message, color string) string {
 }
 
 // badgeState returns the message and color of a badge for a JSON report.
-func badgeState(fs []report.SavedFinding) (string, string) {
+func badgeState(r report.Saved) (string, string) {
 	n := map[string]int{}
-	for _, f := range fs {
+	for _, f := range r.Findings {
 		n[f.Severity]++
 	}
 	switch {
@@ -54,6 +55,9 @@ func badgeState(fs []report.SavedFinding) (string, string) {
 		return fmt.Sprintf("%d critical", n["critical"]), "e05d44"
 	case n["high"] > 0:
 		return fmt.Sprintf("%d high", n["high"]), "fe7d37"
+	}
+	if r.Incomplete() {
+		return "no high finding, partial check", "dfb317"
 	}
 	return "no high finding", "44cc11"
 }

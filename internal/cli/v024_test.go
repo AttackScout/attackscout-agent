@@ -45,7 +45,7 @@ func TestAffected(t *testing.T) {
 		t.Fatal(code)
 	}
 	code, out, _ = runT(t, testEnv(), "affected", "CVE-2099-0001", "--project", proj, "--db", db, "--lang", "fr")
-	if code != ExitOK || !strings.Contains(out, "non concerné") {
+	if code != ExitUnknown || !strings.Contains(out, "inconnu, rien ne permet") {
 		t.Fatalf("%d\n%s", code, out)
 	}
 	// Packagist and PyPI are not downloaded: cannot tell

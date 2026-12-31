@@ -133,6 +133,12 @@ func TestNoHostsInCode(t *testing.T) {
 		"https://endoflife.date/api/v1/products",
 		"https://epss.empiricalsecurity.com/epss_scores-current.csv.gz",
 		"https://attackscout.com/api/v1/agent/partage", // anonymous summary, only after a yes
+		// pages printed by "affected" when it cannot tell, never fetched
+		"https://security-tracker.debian.org/tracker/",
+		"https://ubuntu.com/security/",
+		"https://security.alpinelinux.org/vuln/",
+		"https://access.redhat.com/security/cve/",
+		"https://osv.dev/list?q=",
 	}
 	for p, f := range sources(t) {
 		ast.Inspect(f, func(n ast.Node) bool {

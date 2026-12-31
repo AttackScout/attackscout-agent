@@ -31,12 +31,12 @@ func Key(f scan.Finding) string {
 
 // LoadBaseline reads a JSON report written by "scan --format json".
 func LoadBaseline(path string) (Baseline, error) {
-	fs, err := LoadReport(path)
+	saved, err := LoadReport(path)
 	if err != nil {
 		return nil, fmt.Errorf("baseline %w", err)
 	}
 	b := Baseline{}
-	for _, f := range fs {
+	for _, f := range saved.Findings {
 		b[f.Key()] = true
 	}
 	return b, nil

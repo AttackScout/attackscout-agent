@@ -56,6 +56,9 @@ func ParseKEV(data []byte) (KEV, error) {
 
 // LoadKEV reads the list downloaded by "db update"; nil when absent.
 func LoadKEV(dir string) KEV {
+	if dir == "" {
+		return nil
+	}
 	data, err := os.ReadFile(KEVPath(dir))
 	if err != nil {
 		return nil

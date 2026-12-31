@@ -38,7 +38,7 @@ func TestPermsReal(t *testing.T) {
 	if err := os.Chmod(up, 0o777); err != nil {
 		t.Fatal(err)
 	}
-	got := byID(CheckPerms(root))
+	got := byID(CheckPerms(root, nil))
 	if len(got["perm-file-world-writable"]) != 1 || len(got["perm-dir-777"]) != 1 || len(got["perm-secret-world-readable"]) != 1 {
 		t.Fatalf("%v", got)
 	}

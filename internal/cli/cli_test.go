@@ -217,11 +217,11 @@ func TestDetection(t *testing.T) {
 	// current directory
 	e = testEnv()
 	e.getwd = func() (string, error) { return filepath.Join(td, "drupal7"), nil }
-	if got := detectRoot("", "", e); got != "" {
+	if got, _ := detectRoot("", "", e); got != "" {
 		t.Errorf("drupal7 fixture has no site marker: %q", got)
 	}
 	e.getwd = func() (string, error) { return filepath.Join(td, "wordpress"), nil }
-	if got := detectRoot("", "", e); got != filepath.Join(td, "wordpress") {
+	if got, _ := detectRoot("", "", e); got != filepath.Join(td, "wordpress") {
 		t.Error(got)
 	}
 	if firstDir([]string{filepath.Join(td, "wordpress", "index.php")}) != "" {

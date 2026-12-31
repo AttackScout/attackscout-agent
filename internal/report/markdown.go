@@ -23,8 +23,15 @@ const maxMarkdownRows = 50
 
 // MDCell keeps a table cell on one line and its pipes literal.
 func MDCell(s string) string {
-	s = strings.ReplaceAll(s, "|", `\|`)
-	return strings.Join(strings.Fields(s), " ")
+	// a backslash before a pipe would make it a separator again
+	s = strings.ReplaceAll(strings.ReplaceAll(s, `\|`, `\ |`), "|", `\|`)
+	return i18n.Printable(strings.Join(strings.Fields(s), " "))
+}
+
+// MDText keeps the text of a finding from becoming a link or an image: it
+// quotes names of files that anybody may have chosen.
+func MDText(s string) string {
+	return strings.NewReplacer(`\`, `\\`, "[", `\[`, "<", "&lt;").Replace(s)
 }
 
 // mdCode puts a path in a code span that cannot be broken by a backtick.
@@ -58,6 +65,9 @@ func Markdown(w io.Writer, r scan.Report, version, lang string, auditLink bool) 
 	c := Counts(r.Findings)
 	fmt.Fprintf(&b, "### %s\n\n", t("report.md.title"))
 	fmt.Fprintf(&b, "%s\n", t("report.summary", c["critical"], c["high"], c["medium"], c["low"], c["info"]))
+	if line, ok := coverage(r); ok {
+		fmt.Fprintf(&b, "\n%s\n", line.Render(lang))
+	}
 	if r.Exploited > 0 {
 		fmt.Fprintf(&b, "\n> **%s**\n", t("report.kev.count", r.Exploited))
 	}
@@ -80,7 +90,7 @@ func Markdown(w io.Writer, r scan.Report, version, lang string, auditLink bool) 
 			if f.Severity >= scan.High {
 				sev = "**" + sev + "**"
 			}
-			what := f.Title.Render(lang)
+			what := MDText(f.Title.Render(lang))
 			if f.Vuln != nil && f.Vuln.URL != "" {
 				what += " ([" + MDCell(f.Vuln.ID) + "](" + f.Vuln.URL + "))"
 			}
@@ -94,7 +104,7 @@ func Markdown(w io.Writer, r scan.Report, version, lang string, auditLink bool) 
 					where = mdCode(f.Component.Source)
 				}
 			}
-			fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", sev, MDCell(what), where, MDCell(f.Fix.Render(lang)))
+			fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", sev, MDCell(what), where, MDCell(MDText(f.Fix.Render(lang))))
 		}
 	}
 	for _, m := range unfixedLines(r) {
@@ -103,7 +113,13 @@ func Markdown(w io.Writer, r scan.Report, version, lang string, auditLink bool) 
 	if len(r.Gaps) > 0 {
 		fmt.Fprintf(&b, "\n**%s**\n\n", t("report.gaps"))
 		for _, g := range r.Gaps {
-			fmt.Fprintf(&b, "- %s\n", MDCell(GapMessage(g).Render(lang)))
+			fmt.Fprintf(&b, "- %s\n", MDCell(MDText(GapMessage(g).Render(lang))))
+		}
+	}
+	if len(r.Missing) > 0 {
+		fmt.Fprintf(&b, "\n**%s**\n\n", t("report.unread", len(r.Missing)))
+		for _, l := range firstUnread(r.Missing, lang) {
+			fmt.Fprintf(&b, "- %s\n", mdCode(l))
 		}
 	}
 	if !r.KEVLoaded {

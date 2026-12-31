@@ -313,7 +313,7 @@ func TestUpdate(t *testing.T) {
 	}))
 	defer srv.Close()
 	dir := t.TempDir()
-	res := Update(context.Background(), dir, srv.URL, srv.Client(), []string{"npm", "Go", "PyPI"})
+	res := Update(context.Background(), dir, srv.URL, srv.Client(), []string{"npm", "Go", "PyPI", "npm"})
 	if res["npm"] != nil || res["Go"] != nil {
 		t.Fatalf("update: %v", res)
 	}
@@ -327,6 +327,14 @@ func TestUpdate(t *testing.T) {
 	res = Update(context.Background(), dir, srv.URL, srv.Client(), []string{"npm"})
 	if res["npm"] != nil || gets != 2 {
 		t.Fatalf("second update: %v, %d downloads", res, gets)
+	}
+	// the archive is there, not its index
+	if err := os.RemoveAll(indexDir(dir, "npm")); err != nil {
+		t.Fatal(err)
+	}
+	res = Update(context.Background(), dir, srv.URL, srv.Client(), []string{"npm"})
+	if _, ok := loadIndex(dir, "npm"); !ok || res["npm"] != nil || gets != 2 {
+		t.Fatalf("index not made again: %v, %d downloads", res, gets)
 	}
 	r := Offline{Dir: dir}.Match(context.Background(), comps()[:1])
 	if len(r.Vulns[0]) != 1 {
@@ -391,8 +399,8 @@ func TestConvert(t *testing.T) {
 }
 
 func TestDefaults(t *testing.T) {
-	if !strings.HasSuffix(DefaultDir(), "attackscout-agent") {
-		t.Error(DefaultDir())
+	if d, err := DefaultDir(); err != nil || !strings.HasSuffix(d, "attackscout-agent") {
+		t.Error(d, err)
 	}
 	if NewHTTPClient().Timeout == 0 {
 		t.Error("the network client needs a timeout")

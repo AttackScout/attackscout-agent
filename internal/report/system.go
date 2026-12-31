@@ -23,7 +23,13 @@ func GapMessage(g vulns.Gap) i18n.Msg {
 		names += "..."
 	}
 	switch g.Code {
-	case vulns.GapDatabase, vulns.GapLookup:
+	case vulns.GapUnread, vulns.GapPartialList:
+		lines := unreadLines(g.Missing, maxListed)
+		if name == "" {
+			return i18n.M(key, g.Packages, lines)
+		}
+		return i18n.M(key, name, g.Packages, lines)
+	case vulns.GapDatabase, vulns.GapLookup, vulns.GapRefused:
 		return i18n.M(key, name, g.Packages, g.Detail)
 	case vulns.GapForeign, vulns.GapVersion, vulns.GapModules, vulns.GapOrigin:
 		return i18n.M(key, name, g.Packages, names)
@@ -33,6 +39,13 @@ func GapMessage(g vulns.Gap) i18n.Msg {
 		return i18n.M(key, name, g.Date)
 	case vulns.GapRecords:
 		return i18n.M(key, name, g.Unreadable, g.Records)
+	case vulns.GapNoKernel:
+		if g.Kernel != "" {
+			return i18n.M(key+".running", name, g.Kernel)
+		}
+		return i18n.M(key, name)
+	case vulns.GapKernel, vulns.GapRestart:
+		return i18n.M(key, name, g.Kernel)
 	case vulns.GapFixedOnly, vulns.GapInventory, vulns.GapIncomplete:
 		return i18n.M(key, name)
 	}

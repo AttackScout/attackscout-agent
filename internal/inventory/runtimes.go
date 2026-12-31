@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/attackscout/attackscout-agent/internal/disk"
 )
 
 var (
@@ -68,8 +70,9 @@ func node(o Options) []Component {
 	for _, d := range dedupe(append([]string{o.Root}, o.Projects...)) {
 		for _, f := range []string{".nvmrc", ".node-version"} {
 			p := filepath.Join(d, f)
-			data, err := readSmall(p)
+			data, err := disk.ReadSmall(p)
 			if err != nil {
+				o.log.Err(p, err)
 				continue
 			}
 			if m := reNodeFile.FindStringSubmatch(strings.TrimSpace(string(data))); m != nil {
@@ -106,8 +109,9 @@ func dotnet(o Options) []Component {
 				}
 				read[abs] = true
 			}
-			data, err := readSmall(f)
+			data, err := disk.ReadSmall(f)
 			if err != nil {
+				o.log.Err(f, err)
 				continue
 			}
 			for _, m := range reTargetFw.FindAllStringSubmatch(string(data), -1) {

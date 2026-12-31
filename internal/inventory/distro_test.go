@@ -135,3 +135,28 @@ func TestIsKernelAndPro(t *testing.T) {
 		t.Error("ubuntu-esm-infra.sources")
 	}
 }
+
+func TestRunningKernel(t *testing.T) {
+	for _, c := range []struct {
+		name, version, running string
+		want                   bool
+	}{
+		{"linux-image-6.1.0-50-amd64", "6.1.195-1", "6.1.0-50-amd64", true},
+		{"linux-image-unsigned-6.8.0-163-generic", "6.8.0-163.163", "6.8.0-163-generic", true},
+		{"linux-image-6.1.0-51-amd64", "6.1.197-1", "6.1.0-50-amd64", false},
+		{"kernel-core", "5.14.0-687.el9", "5.14.0-687.el9.x86_64", true},
+		{"kernel-rt-core", "5.14.0-687.el9", "5.14.0-687.el9.x86_64+rt", true},
+		{"kernel-core", "5.14.0-687.1.el9", "5.14.0-687.el9.x86_64", false},
+		{"linux-lts", "6.12.123-r0", "6.12.123-0-lts", true},
+		{"linux-virt", "6.12.123-r0", "6.12.123-0-lts", false},
+		{"kernel-headers", "5.14.0-687.el9", "5.14.0-687.el9.x86_64", false},
+		{"kernel-core", "5.14.0-687.el9", "", false},
+	} {
+		if got := (Component{Name: c.name, Version: c.version}).Runs(c.running); got != c.want {
+			t.Errorf("%s %s, %s: %v", c.name, c.version, c.running, got)
+		}
+	}
+	if RunningKernel("") != "" || RunningKernel(t.TempDir()) != "" {
+		t.Error("not known")
+	}
+}

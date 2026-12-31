@@ -297,3 +297,21 @@ func TestSend(t *testing.T) {
 		t.Fatal("no timeout")
 	}
 }
+
+// Without a home directory, the choice was read in the temporary directory,
+// where any account could write "on".
+func TestStoreWithoutHome(t *testing.T) {
+	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
+		t.Setenv(k, "")
+	}
+	s := DefaultStore()
+	if s.Dir != "" {
+		t.Errorf("choice read in %s", s.Dir)
+	}
+	if _, ok := s.Load(); ok {
+		t.Error("a choice was found")
+	}
+	if err := s.Save(Choice{Share: "on"}); err == nil {
+		t.Error("a choice was saved")
+	}
+}

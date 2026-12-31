@@ -347,7 +347,8 @@ func indexFile(f *zip.File, eco string, buf *bytes.Buffer) indexed {
 	if out.line, err = json.Marshal(struct {
 		distroMeta
 		judgedPackages
-	}{r.distroMeta(), r.judgedPackages()}); err != nil {
+		Withdrawn bool `json:"w,omitempty"`
+	}{r.distroMeta(), r.judgedPackages(), r.Withdrawn != ""}); err != nil {
 		return bad
 	}
 	return out
@@ -490,11 +491,29 @@ func (g *gzFile) Close() error {
 	return errors.Join(g.w.Flush(), g.z.Close(), g.f.Close())
 }
 
+var errDamaged = errors.New("damaged index: run \"attackscout-agent db update\" again")
+
+// written tells whether the index has a file for this part.
+func (x index) written(name string) bool {
+	if name != recordsPart {
+		return x.meta.Releases[name].Rows > 0
+	}
+	for _, r := range x.meta.Releases {
+		if r.Rows > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // lines calls fn with the first field and the rest of each line of a part
 // whose first field is wanted. The slices are only valid during the call.
 func (x index) lines(name string, wanted func(first []byte) bool, fn func(first, rest []byte) error) error {
 	f, err := os.Open(filepath.Join(x.dir, partFile(name)))
 	if errors.Is(err, os.ErrNotExist) {
+		if x.written(name) {
+			return errDamaged
+		}
 		return nil // nothing was written for this part
 	}
 	if err != nil {
@@ -534,17 +553,36 @@ func (x index) lines(name string, wanted func(first []byte) bool, fn func(first,
 	}
 }
 
+func readRow(p, rest []byte) (row, error) {
+	f := strings.Split(string(rest), "\t")
+	if len(f) != 5 {
+		return row{}, errDamaged
+	}
+	return row{pkg: string(p), id: f[0], introduced: f[1], fixed: f[2], last: f[3], note: f[4]}, nil
+}
+
 // rows returns the affected intervals of the wanted packages in a release.
 func (x index) rows(release string, wanted map[string]bool) (map[string][]row, error) {
 	out := map[string][]row{}
 	err := x.lines(release, func(p []byte) bool { return wanted[string(p)] }, func(p, rest []byte) error {
-		f := strings.Split(string(rest), "\t")
-		if len(f) != 5 {
-			return errors.New("damaged index: run \"attackscout-agent db update\" again")
-		}
-		r := row{pkg: string(p), id: f[0], introduced: f[1], fixed: f[2], last: f[3], note: f[4]}
+		r, err := readRow(p, rest)
 		out[r.pkg] = append(out[r.pkg], r)
-		return nil
+		return err
+	})
+	return out, err
+}
+
+// rowsOf returns the affected intervals of the wanted records in a release, by
+// record.
+func (x index) rowsOf(release string, wanted func(id string) bool) (map[string][]row, error) {
+	out := map[string][]row{}
+	err := x.lines(release, func([]byte) bool { return true }, func(p, rest []byte) error {
+		if id, _, _ := bytes.Cut(rest, []byte{'\t'}); !wanted(string(id)) {
+			return nil
+		}
+		r, err := readRow(p, rest)
+		out[r.id] = append(out[r.id], r)
+		return err
 	})
 	return out, err
 }

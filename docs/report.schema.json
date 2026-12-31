@@ -119,6 +119,7 @@
     },
     "read_errors": {
       "type": "array",
+      "description": "Files and directories that could not be read, or not completely, with the reason.",
       "items": {
         "type": "string"
       }
@@ -176,7 +177,13 @@
               "unreadable_records",
               "module_stream",
               "fixed_only",
-              "incomplete_data"
+              "incomplete_data",
+              "no_kernel_package",
+              "other_kernel",
+              "kernel_restart",
+              "database_refused",
+              "unread_files",
+              "incomplete_list"
             ]
           },
           "ecosystem": {
@@ -195,6 +202,10 @@
               "type": "string"
             },
             "description": "The first packages concerned."
+          },
+          "running_kernel": {
+            "type": "string",
+            "description": "What uname -r prints, when it is known."
           },
           "data_date": {
             "type": "string"
@@ -299,9 +310,15 @@
           "enum": [
             "pass",
             "fail",
+            "partial",
             "not_applicable",
             "not_checked"
           ]
+        },
+        "not_read": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Number of places that this check could not read; read_errors names them."
         },
         "note": {
           "type": "string"

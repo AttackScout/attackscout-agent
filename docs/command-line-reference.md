@@ -30,8 +30,8 @@ attackscout-agent help               print the usage
 | `--no-audit-link` | Hide the closing link to the free external audit (text output only; JSON and SARIF never contain it) |
 | `--sysroot DIR` | Where the dpkg, rpm and apk databases and `etc/os-release` are read. Default `/` (none on Windows). `--sysroot ""` skips the system packages (CI runner, container image) |
 | `--lang LANG` | `en` (default) or `fr` |
-| `--online` | Query api.osv.dev (sends package names, versions and ecosystems only) |
-| `--db DIR` | Database directory (OSV archives, CISA KEV, EPSS, endoflife.date). Default: user cache directory + `attackscout-agent` |
+| `--online` | Query api.osv.dev (sends package names, versions and ecosystems only; `affected` also sends the CVE identifier) |
+| `--db DIR` | Database directory (OSV archives, CISA KEV, EPSS, endoflife.date). Default: user cache directory + `attackscout-agent`. For root without `HOME` (a systemd service) or with the `HOME` of another account: `/var/cache/attackscout-agent` (`/Library/Caches/attackscout-agent` on macOS). It is never in `/tmp`; without `HOME`, another account must name one. Root refuses a database that another account can change |
 | `--explain` | Under each finding of the text report: what is wrong in plain words, the risk for the business, the first step and who to tell, and a guide on attackscout.com. The JSON report always has it in `explain` |
 | `--baseline FILE` | Show only the findings absent from `FILE`, a JSON report written earlier by `scan --format json`. A finding is the same when its identifier, path, component name and CVE are the same (an upgrade that keeps the CVE is not new). `--fail-on` applies to the findings left |
 | `--min-epss P` | Hide the CVE findings whose EPSS score is below `P` (0 to 1). CVEs listed by CISA as exploited, and CVEs without an EPSS score, are always shown. Ignored, with a warning, when the EPSS file is not downloaded |
@@ -55,7 +55,36 @@ attackscout-agent help               print the usage
 attackscout-agent affected CVE-2024-4577 [--root DIR] [--project DIR] [--db DIR] [--online] [--json] [--lang fr]
 ```
 
-Runs the same inventory as `scan`, then looks for the CVE (or GHSA, or another OSV identifier) in the vulnerabilities of every component, by identifier and aliases. It prints the components affected, their version, where they were found, the fixed version, the CISA KEV flag and the EPSS score. Exit code `1` when affected, `0` when not, `3` when it cannot tell because an ecosystem was not checked (run `db update` or use `--online`).
+Runs the same inventory as `scan`, then looks for the CVE (or GHSA, or another OSV identifier) in the vulnerabilities of every component, by identifier and aliases. It prints the components affected, their version, where they were found, the fixed version, the CISA KEV flag and the EPSS score. Exit code `1` when affected, `0` when not, `3` when it cannot tell.
+
+Finding nothing is not an answer. "Not affected" needs a source, which the answer names (`sources` in JSON):
+
+| Source | What allows "not affected" |
+|---|---|
+| Debian, Ubuntu | The record of the CVE exists. It does not list this release, or the packages that it lists are not installed, or their installed version has the fix |
+| Alpine, Red Hat, AlmaLinux, Rocky Linux | An advisory for this release names the CVE, and the packages that it lists are not installed, or their installed version has the fix |
+| Projects (npm, Composer, PyPI, NuGet, Go, RubyGems, Maven), when no system packages are scanned | A record names the CVE, and the packages that it lists are not in the projects, or their version is out of the affected range |
+
+Everything else is "unknown", exit code `3`, with the reasons and where to look (`reasons` in JSON, each with `reason`, `message`, `url` and, for the rpm distributions, `command`):
+
+| `reason` | Meaning |
+|---|---|
+| `no_record` | The number is not in the data: too recent, not public yet, or without any package of this distribution |
+| `not_published` | Alpine, Red Hat, AlmaLinux and Rocky Linux publish a CVE only once it is fixed: nothing on this one |
+| `no_kernel_package` | The flaw is in the Linux kernel, and no kernel package is installed: the kernel is the one of the host (container) or of the hosting provider. Ask there, `uname -r` gives its version |
+| `other_kernel` | The flaw is in the Linux kernel, and the one that runs is none of the installed packages: kernel of the host, or server not restarted after an update |
+| `unknown_kernel` | The flaw is in the Linux kernel, and nothing says which one runs (another `--sysroot` than `/`) |
+| `not_comparable` | A package concerned comes from another source, from another module stream, or was installed without a package (WordPress downloaded from wordpress.org, PHP in the official Docker images) |
+| `advisories_only` | `--online` only: osv.dev cannot be asked which advisory of Red Hat, AlmaLinux or Rocky Linux names a CVE. Use the local database |
+| `lookup_failed` | The data could not be read |
+| `incomplete_list` | The CVE concerns a package of this language, and a file of the projects does not list them all (`packages` names the file): `pom.xml`, `.csproj` or `requirements.txt` without the indirect dependencies, `package.json` (and the like), `node_modules`, `vendor` or a Python environment without a lockfile, `.jar` files, published .NET programs, format not read |
+| `no_project` | The CVE concerns a library, and no project of its language was found: name its directory with `--project` or `--root` |
+| `no_language_data` | The databases of these languages (`packages`) are missing or more than 7 days old: nothing says whether the CVE concerns a library. `command` completes the database |
+| `no_site` | The CVE concerns WordPress, Drupal or Joomla, and no web root was found: use `--root` |
+
+Without `reasons`, something could not be read (`read_errors` in JSON names each file or directory, and `cve_gaps` has the reason `unread_files`), the databases are missing, refused, more than 7 days old or partly unreadable, or the distribution is not covered: see `cve_gaps`, and run `db update` (or use `--online`).
+
+On a server with projects, the system must be ruled out too: a flaw of a library that npm knows can also be in a package of the distribution. To ask about the projects only: `--sysroot ""`.
 
 ## Order of the findings
 
@@ -63,11 +92,11 @@ Findings are sorted by severity. Among CVEs of the same severity: exploited in t
 
 ## diff
 
-`attackscout-agent diff OLD.json NEW.json` compares two reports written by `scan --format json` on the same server, for example before and after a deployment, or yesterday's nightly scan and today's. A finding is the same in both when its identifier, path, component name and CVE are the same, as for `--baseline`: an upgrade that keeps the same CVE is unchanged, not new. Each list is sorted from the most severe.
+`attackscout-agent diff OLD.json NEW.json` compares two reports written by `scan --format json` on the same server, for example before and after a deployment, or yesterday's nightly scan and today's. A finding is the same in both when its identifier, path, component name and CVE are the same, as for `--baseline`: an upgrade that keeps the same CVE is unchanged, not new. Each list is sorted from the most severe. A finding that is gone, while the new report could not do the check or read everything, is "not verified", never "fixed".
 
 | Flag | Meaning |
 |---|---|
-| `--format F` | `text` (default), `json` (`counts`, `new`, `fixed`, `unchanged`) or `markdown` (a table of new and fixed findings, ready for a pull request or merge request comment) |
+| `--format F` | `text` (default), `json` (`counts`, `new`, `fixed`, `unverified`, `unchanged`) or `markdown` (a table of new and fixed findings, ready for a pull request or merge request comment) |
 | `--fail-on SEV` | Exit `1` when a **new** finding is at least `critical`, `high`, `medium`, `low` or `info` (default `none`) |
 | `--unchanged` | Also list the unchanged findings (text output) |
 | `--lang LANG` | `en` (default) or `fr`; titles keep the language of the reports |
@@ -78,10 +107,10 @@ Flags may come before, between or after the two files. `diff` reads two files an
 
 | Code | Meaning |
 |---|---|
-| `0` | Success |
+| `0` | Success; `affected`: a source says that the server is not affected |
 | `1` | A finding reached `--fail-on` (`diff`: a new finding); `affected`: the server is affected; `db update`: a source failed |
 | `2` | Usage error: no command, unknown command or flag, unknown format, severity or language, output file not writable, unreadable `--baseline` or `diff` report |
-| `3` | `affected` cannot tell: CVE databases missing, outdated or partly unreadable, distribution or release not covered |
+| `3` | `affected` cannot tell: no source rules the CVE out (nothing published by the distribution, kernel of the host, package from another source), a file or a directory that could not be read, CVE databases missing, outdated or partly unreadable, distribution or release not covered. Treat it as "to check", never as "not affected" |
 
 `attackscout-agent help`, `--help` and `scan --help` or `db update --help` print the usage, with these codes and examples, on the standard output and exit `0`.
 
@@ -98,13 +127,13 @@ Flags may come before, between or after the two files. `diff` reads two files an
 
 ## badge
 
-`attackscout-agent badge` prints the code of a README badge that links to this repository: `--format markdown` (default), `html` or `url`. With `--report FILE` (a `scan --format json` report), the badge shows its state: `1 critical` (red), `2 high` (orange) or `no high finding` (green). The image is a static shields.io address computed locally: the command uses no network. Coming soon: `--domain`, the grade badge of a domain on attackscout.com.
+`attackscout-agent badge` prints the code of a README badge that links to this repository: `--format markdown` (default), `html` or `url`. With `--report FILE` (a `scan --format json` report), the badge shows its state: `1 critical` (red), `2 high` (orange) `no high finding` (green) or `no high finding, partial check` (yellow: the CVEs were not checked, or something could not be read). The image is a static shields.io address computed locally: the command uses no network. Coming soon: `--domain`, the grade badge of a domain on attackscout.com.
 
 The CI checks both formats against their schemas on every change (`scripts/validate-reports.py`).
 
 ## Statuses and severities
 
-Check statuses: `pass`, `fail`, `not_applicable`, `not_checked`. A check is `fail` when it has at least one finding of severity `low` or above. Severities: `info`, `low`, `medium`, `high`, `critical`.
+Check statuses: `pass`, `fail`, `partial`, `not_applicable`, `not_checked`. A check is `fail` when it has at least one finding of severity `low` or above, and `partial` when it has none but could not read everything. In JSON, `not_read` is the number of places that a check could not read, also when it is `fail`, and `read_errors` names them all. The text, Markdown and SARIF reports name the first 20. Severities: `info`, `low`, `medium`, `high`, `critical`.
 
 Check identifiers in the JSON report: `end-of-life`, `vulnerabilities`, `sensitive-files`, `phpinfo`, `permissions`, `wp-config`, `web-server`, `certificates`.
 

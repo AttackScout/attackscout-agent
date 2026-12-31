@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/attackscout/attackscout-agent/internal/disk"
 	"github.com/attackscout/attackscout-agent/internal/eol"
 	"github.com/attackscout/attackscout-agent/internal/i18n"
 	"github.com/attackscout/attackscout-agent/internal/inventory"
@@ -54,10 +55,11 @@ func ParseSeverity(s string) (Severity, error) {
 type Status string
 
 // Statuses. A check that makes no sense on a system is not_applicable,
-// never pass.
+// never pass. One that found nothing without reading everything is partial.
 const (
 	Pass          Status = "pass"
 	Fail          Status = "fail"
+	Partial       Status = "partial"
 	NotApplicable Status = "not_applicable"
 	NotChecked    Status = "not_checked"
 )
@@ -67,6 +69,8 @@ type Check struct {
 	ID     string   `json:"id"`
 	Status Status   `json:"status"`
 	Note   i18n.Msg `json:"note"`
+	// Missing is the number of places that this check could not read.
+	Missing int `json:"not_read,omitempty"`
 }
 
 // Finding is one result. Values of secrets are never stored here.
@@ -93,17 +97,18 @@ type Item struct {
 
 // Report is the full result.
 type Report struct {
-	Checks     []Check   `json:"checks"`
-	Findings   []Finding `json:"findings"`
-	Items      []Item    `json:"components"`
-	EOLDate    string    `json:"eol_data_date"`
-	CVEMode    string    `json:"cve_mode"` // offline, online, none
-	Root       string    `json:"root,omitempty"`
-	Nginx      string    `json:"nginx,omitempty"`
-	Apache     string    `json:"apache,omitempty"`
-	Generated  time.Time `json:"generated"`
-	Unchecked  []string  `json:"cve_unchecked_ecosystems,omitempty"`
-	ReadErrors []string  `json:"read_errors,omitempty"`
+	Checks    []Check   `json:"checks"`
+	Findings  []Finding `json:"findings"`
+	Items     []Item    `json:"components"`
+	EOLDate   string    `json:"eol_data_date"`
+	CVEMode   string    `json:"cve_mode"` // offline, online, none
+	Root      string    `json:"root,omitempty"`
+	Nginx     string    `json:"nginx,omitempty"`
+	Apache    string    `json:"apache,omitempty"`
+	Generated time.Time `json:"generated"`
+	Unchecked []string  `json:"cve_unchecked_ecosystems,omitempty"`
+	// Missing lists what could not be read, or not completely.
+	Missing []disk.Unread `json:"-"`
 	// Gaps lists what the CVE lookup could not check, and why.
 	Gaps []vulns.Gap `json:"cve_gaps,omitempty"`
 	// Unfixed sums up the CVEs of the system packages without an update; nil
@@ -123,12 +128,15 @@ type Report struct {
 type Options struct {
 	Root     string   // web root
 	Projects []string // other project directories
-	Nginx    string   // nginx configuration directory
-	Apache   string   // Apache configuration directory
-	Certs    []string // PEM files
-	Now      time.Time
-	EOL      *eol.Table
-	Exec     inventory.Exec
+	// OtherSites are the other web roots of the server configuration: only
+	// their packages are read, with Projects.
+	OtherSites []string
+	Nginx      string   // nginx configuration directory
+	Apache     string   // Apache configuration directory
+	Certs      []string // PEM files
+	Now        time.Time
+	EOL        *eol.Table
+	Exec       inventory.Exec
 	// PHPHintDirs are directories whose names reveal PHP versions (/etc/php).
 	PHPHintDirs []string
 	// Matcher looks up CVEs; nil means not checked.
@@ -165,9 +173,10 @@ func Run(ctx context.Context, o Options) Report {
 	prog("web-config", 0, 0, "")
 	web := LoadWebConfig(o.Nginx, o.Apache, o.Root)
 	inv := inventory.Collect(inventory.Options{Root: o.Root, Projects: o.Projects, Exec: o.Exec, PHPHintDirs: o.PHPHintDirs, ConfigText: web.Text(), SysRoot: o.SysRoot, Progress: o.Progress})
-	rep.ReadErrors = inv.Errors
+	missing := &disk.Log{}
+	missing.Add(inv.Missing...)
 
-	add := func(id string, fs []Finding, empty Status, note i18n.Msg) {
+	add := func(id string, fs []Finding, empty Status, note i18n.Msg, unread int) {
 		for i := range fs {
 			fs[i].Check = id
 		}
@@ -178,16 +187,36 @@ func Run(ctx context.Context, o Options) Report {
 				st = Fail
 			}
 		}
-		rep.Checks = append(rep.Checks, Check{ID: id, Status: st, Note: note})
+		rep.Checks = append(rep.Checks, Check{ID: id, Status: st, Note: note, Missing: unread})
+	}
+
+	// a check of the files of the site: what it could not read is counted
+	site := func(id string, check func(log *disk.Log) []Finding) {
+		log := &disk.Log{}
+		fs := check(log)
+		for _, d := range o.OtherSites {
+			log.Add(disk.Unread{Path: d, Code: disk.OtherSite})
+		}
+		missing.Add(log.List()...)
+		if n := log.Len(); n > 0 {
+			add(id, fs, Partial, i18n.M("note.unread", n), n)
+			return
+		}
+		add(id, fs, Pass, i18n.Msg{}, 0)
 	}
 
 	// 1. End of life
 	prog("checks", 0, 0, "")
-	eolFs, known := CheckEOL(inv.Components, o.EOL, o.Now)
-	if known == 0 {
-		add("end-of-life", eolFs, NotChecked, i18n.M("note.eol.none"))
-	} else {
-		add("end-of-life", eolFs, Pass, i18n.M("note.eol.date", o.EOL.Updated))
+	eolFs, known, unknown := CheckEOL(inv.Components, o.EOL, o.Now)
+	switch {
+	case known == 0:
+		add("end-of-life", eolFs, NotChecked, i18n.M("note.eol.none"), 0)
+	case unknown == known:
+		add("end-of-life", eolFs, NotChecked, i18n.M("note.eol.unknown", unknown, o.EOL.Updated), 0)
+	case unknown > 0:
+		add("end-of-life", eolFs, Partial, i18n.M("note.eol.unknown", unknown, o.EOL.Updated), 0)
+	default:
+		add("end-of-life", eolFs, Pass, i18n.M("note.eol.date", o.EOL.Updated), 0)
 	}
 
 	// 2. CVE
@@ -197,6 +226,21 @@ func Run(ctx context.Context, o Options) Report {
 		cve.Gaps = append(cve.Gaps, vulns.Gap{Code: vulns.GapInventory, Distro: inv.Unread})
 		if cve.Status != Fail {
 			cve.Status = NotChecked
+		}
+	}
+	if g, ok := kernelGap(cve.Items, inventory.RunningKernel(o.SysRoot)); ok && o.Matcher != nil {
+		cve.Gaps = append(cve.Gaps, g)
+		if g.State() != vulns.StateChecked && cve.Status == Pass {
+			cve.Status = NotChecked
+		}
+	}
+	if gs := vulns.MissingGaps(inv.Missing); len(gs) > 0 {
+		cve.Gaps = append(cve.Gaps, gs...)
+		switch {
+		case len(inv.Components) == 0:
+			cve.Status, cve.Note = NotChecked, i18n.M("note.unread", len(inv.Missing))
+		case cve.Status == Pass:
+			cve.Status = Partial
 		}
 	}
 	vfs, items := append(cve.Findings, ExploitedUnfixed(cve.Items, o.KEV)...), cve.Items
@@ -209,40 +253,64 @@ func Run(ctx context.Context, o Options) Report {
 			ApplyEPSS(vfs, items, e)
 		}
 	}
-	add("vulnerabilities", vfs, cve.Status, cve.Note)
+	add("vulnerabilities", vfs, cve.Status, cve.Note, len(inv.Missing))
 
 	// 3. Sensitive files, permissions, wp-config
+	files := []string{"sensitive-files", "phpinfo", "permissions", "wp-config"}
 	if o.Root == "" {
-		for _, id := range []string{"sensitive-files", "phpinfo", "permissions", "wp-config"} {
-			add(id, nil, NotChecked, i18n.M("note.no-root"))
+		for _, id := range files {
+			add(id, nil, NotChecked, i18n.M("note.no-root"), 0)
+		}
+	} else if err := disk.CheckDir(o.Root); err != nil {
+		u := disk.Why(o.Root, err)
+		missing.Add(u)
+		for _, id := range files {
+			add(id, nil, NotChecked, u.Message(), 1)
 		}
 	} else {
-		add("sensitive-files", CheckSensitive(o.Root), Pass, i18n.Msg{})
-		add("phpinfo", CheckPHPInfo(o.Root), Pass, i18n.Msg{})
+		site("sensitive-files", func(l *disk.Log) []Finding { return CheckSensitive(o.Root, l) })
+		site("phpinfo", func(l *disk.Log) []Finding { return CheckPHPInfo(o.Root, l) })
 		if o.GOOS == "windows" {
-			add("permissions", nil, NotApplicable, i18n.M("note.perms.windows"))
+			add("permissions", nil, NotApplicable, i18n.M("note.perms.windows"), 0)
 		} else {
-			add("permissions", CheckPerms(o.Root), Pass, i18n.Msg{})
+			site("permissions", func(l *disk.Log) []Finding { return CheckPerms(o.Root, l) })
 		}
-		if FindWPConfig(o.Root) == "" {
-			add("wp-config", nil, NotApplicable, i18n.M("note.wpconfig.none"))
-		} else {
-			add("wp-config", CheckWPConfig(o.Root), Pass, i18n.Msg{})
+		log := &disk.Log{}
+		wp := CheckWPConfig(o.Root, log)
+		missing.Add(log.List()...)
+		switch {
+		case len(o.OtherSites) > 0 && log.Len() == 0:
+			add("wp-config", wp, Partial, i18n.M("note.unread", len(o.OtherSites)), len(o.OtherSites))
+		case FindWPConfig(o.Root) == "":
+			add("wp-config", nil, NotApplicable, i18n.M("note.wpconfig.none"), 0)
+		case log.Len() > 0:
+			add("wp-config", wp, NotChecked, log.List()[0].Message(), 1)
+		default:
+			add("wp-config", wp, Pass, i18n.Msg{}, 0)
 		}
 	}
 
 	// 4. Web server
 	wfs, wst, wnote := CheckWebConfig(web)
-	add("web-server", wfs, wst, wnote)
+	if c := web.IIS; c != nil && c.Err != nil {
+		u := disk.Why(c.Path, c.Err)
+		if u.Code == disk.Failed {
+			u.Code = disk.Damaged
+		}
+		web.Missing.Add(u)
+	}
+	missing.Add(web.Missing.List()...)
+	add("web-server", wfs, wst, wnote, web.Missing.Len())
 
 	// 5. Certificates
 	certs := dedupe(append(append([]string{}, o.Certs...), web.Certs...))
 	if len(certs) == 0 {
-		add("certificates", nil, NotChecked, i18n.M("note.cert.none"))
+		add("certificates", nil, NotChecked, i18n.M("note.cert.none"), 0)
 	} else {
-		add("certificates", CheckCerts(certs, o.Now), Pass, i18n.Msg{})
+		add("certificates", CheckCerts(certs, o.Now), Pass, i18n.Msg{}, 0)
 	}
 
+	rep.Missing = missing.List()
 	Sort(rep.Findings)
 	return rep
 }

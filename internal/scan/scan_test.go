@@ -18,6 +18,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/attackscout/attackscout-agent/internal/disk"
 	"github.com/attackscout/attackscout-agent/internal/eol"
 	"github.com/attackscout/attackscout-agent/internal/i18n"
 	"github.com/attackscout/attackscout-agent/internal/inventory"
@@ -88,7 +89,7 @@ func TestSensitive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := byID(CheckSensitive(root))
+	got := byID(CheckSensitive(root, nil))
 	want := map[string]int{"sensitive-env": 1, "sensitive-env-sample": 1, "sensitive-vcs": 2, "sensitive-backup": 4,
 		"sensitive-phpinfo": 1, "sensitive-ds-store": 1, "sensitive-composer": 1, "sensitive-log": 1,
 		"sensitive-auth-json": 1, "sensitive-htpasswd": 1, "sensitive-private-key": 1, "sensitive-tfstate": 1}
@@ -112,7 +113,7 @@ func TestSensitive(t *testing.T) {
 			}
 		}
 	}
-	if len(CheckSensitive(t.TempDir())) != 0 {
+	if len(CheckSensitive(t.TempDir(), nil)) != 0 {
 		t.Error("empty root")
 	}
 }
@@ -132,7 +133,7 @@ func TestPermsFS(t *testing.T) {
 		"node_modules/x.js":    {Mode: 0o666},
 		"sites/default/ok.php": {Mode: 0o644},
 	}
-	got := byID(CheckPermsFS(m, "/var/www/site"))
+	got := byID(CheckPermsFS(m, "/var/www/site", nil))
 	for id, n := range map[string]int{"perm-file-world-writable": 1, "perm-dir-777": 2, "perm-dir-world-writable": 1, "perm-secret-world-readable": 1} {
 		if len(got[id]) != n {
 			t.Errorf("%s: %d, want %d (%v)", id, len(got[id]), n, got[id])
@@ -146,18 +147,18 @@ func TestPermsFS(t *testing.T) {
 	for i := 0; i < 25; i++ {
 		many[strings.Repeat("f", i+1)] = &fstest.MapFile{Mode: 0o666}
 	}
-	fs := CheckPermsFS(many, "r")
+	fs := CheckPermsFS(many, "r", nil)
 	if len(fs) != 21 || fs[20].Severity != Info || !strings.Contains(fs[20].Title.Render("en"), "5 more") {
 		t.Fatalf("cap: %d findings", len(fs))
 	}
-	if len(CheckPerms(t.TempDir())) > 0 && os.Getenv("GOOS") == "" {
+	if len(CheckPerms(t.TempDir(), nil)) > 0 && os.Getenv("GOOS") == "" {
 		t.Log("temp directory permissions vary by system")
 	}
 }
 
 func TestWPConfig(t *testing.T) {
 	root := filepath.Join(td, "wordpress")
-	got := byID(CheckWPConfig(root))
+	got := byID(CheckWPConfig(root, nil))
 	def := got["wpconfig-salt-default"]
 	if len(def) != 1 || def[0].Severity != Critical || !strings.Contains(def[0].Title.Render("en"), "AUTH_KEY, SECURE_AUTH_KEY") {
 		t.Fatalf("defaults: %+v", def)
@@ -201,11 +202,11 @@ func TestWPConfig(t *testing.T) {
 	if FindWPConfig(web) == "" {
 		t.Fatal("parent wp-config.php not found")
 	}
-	got = byID(CheckWPConfig(web))
+	got = byID(CheckWPConfig(web, nil))
 	if len(got) != 1 || len(got["wpconfig-debug"]) != 1 {
 		t.Fatalf("hardened: %v", got)
 	}
-	if CheckWPConfig(t.TempDir()) != nil {
+	if CheckWPConfig(t.TempDir(), nil) != nil {
 		t.Error("no wp-config")
 	}
 }
@@ -314,7 +315,7 @@ func TestWebIIS(t *testing.T) {
 		t.Fatalf("unparsable web.config: %v %v", st, note.Render("en"))
 	}
 	bad.Nginx = []ConfFile{{Path: "n", Text: "server_tokens off;"}}
-	if _, st, note := CheckWebConfig(bad); st != Pass || note.IsZero() {
+	if _, st, note := CheckWebConfig(bad); st != Partial || note.IsZero() {
 		t.Error("nginx checked, IIS noted")
 	}
 	if c := ParseWebConfig(filepath.Join(td, "iis", "missing.config")); c.Err == nil {
@@ -410,8 +411,8 @@ func TestCheckEOL(t *testing.T) {
 		{Name: "lodash", Version: "1.0.0"},
 		{Product: "php", Name: "PHP"},
 	}
-	fs, n := CheckEOL(cs, eol.Default(), now)
-	if n != 6 {
+	fs, n, unknown := CheckEOL(cs, eol.Default(), now)
+	if n != 6 || unknown != 1 {
 		t.Fatalf("looked up %d", n)
 	}
 	got := byID(fs)
@@ -558,13 +559,13 @@ func TestHelpersScan(t *testing.T) {
 	if got := dedupe([]string{"a", "", "a", "b"}); len(got) != 2 {
 		t.Error(got)
 	}
-	if _, err := readSmall(t.TempDir()); err == nil {
+	if _, err := disk.ReadSmall(t.TempDir()); err == nil {
 		t.Error("directory accepted")
 	}
 	if got := resolve("", reNginxCert, "ssl_certificate rel.pem;"); got[0] != "rel.pem" {
 		t.Error(got)
 	}
-	if d := readConfDir(filepath.Join(td, "missing")); d != nil {
+	if d := readConfDir(filepath.Join(td, "missing"), nil); d != nil {
 		t.Error(d)
 	}
 }

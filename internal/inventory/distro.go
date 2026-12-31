@@ -9,26 +9,34 @@ import (
 	apkmeta "github.com/google/osv-scalibr/extractor/filesystem/os/apk/metadata"
 	dpkgmeta "github.com/google/osv-scalibr/extractor/filesystem/os/dpkg/metadata"
 	rpmmeta "github.com/google/osv-scalibr/extractor/filesystem/os/rpm/metadata"
+
+	"github.com/attackscout/attackscout-agent/internal/disk"
 )
 
 // OSRelease is what etc/os-release says of the system.
 type OSRelease struct {
 	ID      string // "ubuntu"
+	Like    string // ID_LIKE, "debian"
 	Version string // VERSION_ID, "24.04"
 	Name    string // PRETTY_NAME, or ID and VERSION_ID
 }
 
 // ReadOSRelease reads etc/os-release (or usr/lib/os-release) under sysroot.
-func ReadOSRelease(sysroot string) OSRelease {
+func ReadOSRelease(sysroot string) OSRelease { return readOSRelease(sysroot, nil) }
+
+func readOSRelease(sysroot string, log *disk.Log) OSRelease {
 	var o OSRelease
 	if sysroot == "" {
 		return o
 	}
-	data, err := readSmall(filepath.Join(sysroot, "etc", "os-release"))
-	if err != nil {
-		if data, err = readSmall(filepath.Join(sysroot, "usr", "lib", "os-release")); err != nil {
-			return o
+	var data []byte
+	for _, dir := range []string{"etc", filepath.Join("usr", "lib")} {
+		p := filepath.Join(sysroot, dir, "os-release")
+		var err error
+		if data, err = disk.ReadSmall(p); err == nil {
+			break
 		}
+		log.Err(p, err)
 	}
 	for _, line := range strings.Split(string(data), "\n") {
 		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
@@ -39,6 +47,8 @@ func ReadOSRelease(sysroot string) OSRelease {
 		switch k {
 		case "ID":
 			o.ID = v
+		case "ID_LIKE":
+			o.Like = v
 		case "VERSION_ID":
 			o.Version = v
 		case "PRETTY_NAME":
@@ -83,6 +93,26 @@ func (o OSRelease) Ecosystem() (eco, release string) {
 func OSEcosystem(sysroot string) string {
 	eco, _ := ReadOSRelease(sysroot).Ecosystem()
 	return eco
+}
+
+// InstallCertificates returns the command that installs the root certificates
+// ("" when the distribution is not known).
+func (o OSRelease) InstallCertificates() string {
+	for _, id := range append([]string{o.ID}, strings.Fields(o.Like)...) {
+		switch id {
+		case "debian", "ubuntu":
+			return "apt-get update && apt-get install -y ca-certificates"
+		case "alpine":
+			return "apk add ca-certificates"
+		case "rhel", "fedora", "centos", "rocky", "almalinux":
+			return "dnf install -y ca-certificates"
+		case "suse", "opensuse", "sles":
+			return "zypper install -y ca-certificates-mozilla"
+		case "arch":
+			return "pacman -S ca-certificates"
+		}
+	}
+	return ""
 }
 
 // reThirdParty recognizes the version suffixes of the usual third-party

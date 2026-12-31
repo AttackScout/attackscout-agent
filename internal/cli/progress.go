@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"time"
+
+	"github.com/attackscout/attackscout-agent/internal/i18n"
 )
 
 // progress writes the scan steps on stderr; stdout stays the report only.
@@ -50,10 +52,10 @@ func (p *progress) step(step string, n, total int, detail string) {
 	}
 	switch step {
 	case "project":
-		_, _ = fmt.Fprintf(p.w, "[%s] project %d/%d: %s\n", p.elapsed(), n, total, detail)
+		_, _ = fmt.Fprintf(p.w, "[%s] project %d/%d: %s\n", p.elapsed(), n, total, i18n.Printable(detail))
 	case "file":
 		if p.verbose {
-			_, _ = fmt.Fprintf(p.w, "[%s]   read %s\n", p.elapsed(), detail)
+			_, _ = fmt.Fprintf(p.w, "[%s]   read %s\n", p.elapsed(), i18n.Printable(detail))
 		}
 	default:
 		label := stepLabels[step]

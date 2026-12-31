@@ -152,7 +152,7 @@ func TestDebianAndAlpine(t *testing.T) {
 	if r.StateOf(3, "Alpine") != StateNotChecked || !slices.Contains(codes(r), GapRelease) {
 		t.Errorf("edge has no data: %+v", r.Gaps)
 	}
-	if r.StateOf(1, "Alpine") != StateChecked || !slices.Contains(codes(r), GapFixedOnly) {
+	if r.StateOf(1, "Alpine") != StatePartial || !slices.Contains(codes(r), GapFixedOnly) {
 		t.Errorf("Alpine lists fixed CVEs only: %+v", r.Gaps)
 	}
 }

@@ -4,6 +4,10 @@ package i18n
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Langs lists the supported languages.
@@ -39,12 +43,37 @@ func (m Msg) Render(lang string) string {
 	}
 	args := make([]any, len(m.Args))
 	for i, a := range m.Args {
-		if sub, ok := a.(Msg); ok {
-			a = sub.Render(lang)
+		switch v := a.(type) {
+		case Msg:
+			a = v.Render(lang)
+		case string:
+			a = Printable(v)
 		}
 		args[i] = a
 	}
 	return fmt.Sprintf(f, args...)
+}
+
+// Printable escapes what a file name or a version found on the disk could use to
+// change a report: the codes that erase the lines of a terminal, a line break
+// that starts a false finding, the marks that reverse the text.
+func Printable(s string) string {
+	bad := func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == utf8.RuneError }
+	if strings.IndexFunc(s, bad) < 0 {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		if bad(r) {
+			q := strconv.Quote(s[i : i+n])
+			b.WriteString(q[1 : len(q)-1])
+		} else {
+			b.WriteRune(r)
+		}
+		i += n
+	}
+	return b.String()
 }
 
 // MarshalJSON renders the English text, for debugging only: reports render
