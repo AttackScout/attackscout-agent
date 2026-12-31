@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,6 +28,28 @@ func putAll(t *testing.T, dir string, files map[string]string) {
 		if err := os.WriteFile(f, []byte(s), 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// jsonPath is a path as a JSON report writes it.
+func jsonPath(t *testing.T, p string) string {
+	t.Helper()
+	b, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Trim(string(b), `"`)
+}
+
+// linkTo makes a link to a directory; on Windows, a junction, which needs no right.
+func linkTo(t *testing.T, target, link string) {
+	t.Helper()
+	err := os.Symlink(target, link)
+	if err != nil && runtime.GOOS == "windows" {
+		err = exec.Command("cmd", "/c", "mklink", "/J", link, target).Run()
+	}
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -127,15 +150,7 @@ func TestOnlyTheDatabasesAreLeftOut(t *testing.T) {
 		t.Run("through a link", func(t *testing.T) {
 			links := t.TempDir()
 			for name, target := range map[string]string{"db": db, "site": site} {
-				link := filepath.Join(links, name)
-				err := os.Symlink(target, link)
-				if err != nil && runtime.GOOS == "windows" {
-					// a junction needs no right
-					err = exec.Command("cmd", "/c", "mklink", "/J", link, target).Run()
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				linkTo(t, target, filepath.Join(links, name))
 			}
 			check(t, "--root", site, "--db", filepath.Join(links, "db"))
 			check(t, "--root", filepath.Join(links, "site"), "--db", db)
@@ -147,4 +162,115 @@ func TestOnlyTheDatabasesAreLeftOut(t *testing.T) {
 			t.Errorf("another file under the name of our archive is hidden\n%s", out)
 		}
 	})
+}
+
+// hereEnv is testEnv on this system: Windows has no permissions to check.
+func hereEnv() env {
+	e := testEnv()
+	e.goos = runtime.GOOS
+	return e
+}
+
+// The usual deployment, current -> releases/42, wherever the link stands in the path
+// of --root. What cannot be read is unknown, never an exit code 0.
+func TestRootThroughLinks(t *testing.T) {
+	dir := t.TempDir()
+	putAll(t, dir, map[string]string{"releases/42/public/.env": "x", "clean/index.html": "x"})
+	at := func(p string) string { return filepath.Join(dir, filepath.FromSlash(p)) }
+	linkTo(t, at("releases/42"), at("current"))
+	linkTo(t, at("current"), at("again"))
+	linkTo(t, at("releases/42/public"), at("site"))
+	linkTo(t, dir, at("start"))
+	scan := func(args ...string) (int, string, string) {
+		return runT(t, hereEnv(), append([]string{"scan", "--quiet", "--no-audit-link", "--fail-on", "high", "--db", at("db")}, args...)...)
+	}
+	for _, p := range []string{"site", "current/public", "again/public", "start/again/public", "start/start/site"} {
+		if code, out, _ := scan("--root", at(p)); code != ExitFindings || !strings.Contains(out, "sensitive-env:") {
+			t.Errorf("%s: exit %d\n%s", p, code, out)
+		}
+	}
+	if code, out, _ := scan("--root", at("clean")); code != ExitOK {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+	if err := os.Mkdir(at("gone"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	linkTo(t, at("gone"), at("lost"))
+	if err := os.Remove(at("gone")); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--root", at("lost")}, {"--root", at("lost/public")}, {"--root", at("absent")}, {"--project", at("lost")}, {"--repository", "--project", at("absent")}, {"--root", at("clean"), "--project", at("absent")}, {"--root", at("lost"), "--fail-on", "none"}} {
+		if code, out, errs := scan(args...); code != ExitUnknown || !strings.Contains(errs, "the result is unknown (exit code 3)") {
+			t.Errorf("%v: exit %d %s\n%s", args, code, errs, out)
+		}
+	}
+	// a finding elsewhere comes first
+	if code, _, _ := scan("--root", at("site"), "--project", at("absent")); code != ExitFindings {
+		t.Errorf("exit %d", code)
+	}
+}
+
+// A reference is written once, at the root of the repository, and read where the
+// CI puts the checkout.
+func TestReferenceUnderAnotherPath(t *testing.T) {
+	work := t.TempDir()
+	repo := filepath.Join(work, "dev", "shop")
+	files := map[string]string{"testdata/key.pem": "x", "public/.env": "x"}
+	putAll(t, repo, files)
+	scan := func(args ...string) (int, string) {
+		code, out, _ := runT(t, hereEnv(), append([]string{"scan", "--quiet", "--no-audit-link", "--fail-on", "high", "--db", filepath.Join(work, "db")}, args...)...)
+		return code, out
+	}
+	write := func(file string, args ...string) {
+		t.Helper()
+		if code, _ := scan(append(args, "--fail-on", "none", "--format", "json", "--output", file)...); code != ExitOK {
+			t.Fatal(code)
+		}
+	}
+	ref, full := filepath.Join(repo, "ref.json"), filepath.Join(work, "full.json")
+	t.Chdir(repo)
+	write("ref.json", "--repository")
+	write(full, "--repository", "--root", repo)
+	// the same repository, on another machine
+	ci := filepath.Join(work, "ci", "shop")
+	putAll(t, ci, files)
+	data, err := os.ReadFile(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	putAll(t, ci, map[string]string{"ref.json": string(data)})
+	moved, err := os.ReadFile(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	putAll(t, work, map[string]string{"windows.json": strings.ReplaceAll(string(moved), jsonPath(t, repo), `D:\\work\\shop`)})
+
+	same := [][]string{
+		{"--root", repo, "--baseline", ref}, {"--root", ".", "--baseline", ref}, {"--root", ".", "--baseline", full},
+		{"--root", ci, "--baseline", filepath.Join(ci, "ref.json")},
+		{"--root", ci, "--baseline", filepath.Join(work, "windows.json")},
+	}
+	for _, args := range same {
+		if code, out := scan(append([]string{"--repository"}, args...)...); code != ExitOK || !strings.Contains(out, "2 findings already in the baseline") {
+			t.Errorf("%v: exit %d\n%s", args, code, out)
+		}
+	}
+	// a new secret, whose name is known in another directory
+	for _, d := range []string{repo, ci} {
+		putAll(t, d, map[string]string{".env": "x", "public/key.pem": "x"})
+	}
+	for _, args := range same {
+		if code, out := scan(append([]string{"--repository"}, args...)...); code != ExitFindings || !strings.Contains(out, ".env (") || !strings.Contains(out, "key.pem (") {
+			t.Errorf("%v: a new secret is hidden, exit %d\n%s", args, code, out)
+		}
+	}
+	// the reference of public/ does not speak of the whole repository
+	public := filepath.Join(work, "public.json")
+	write(public, "--root", filepath.Join(repo, "public"))
+	if code, out := scan("--root", repo, "--baseline", public); code != ExitFindings || !strings.Contains(out, "root: "+repo) || strings.Count(out, "sensitive-env:") != 1 {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+	if code, out := scan("--root", ci, "--baseline", public); code != ExitFindings || strings.Count(out, "sensitive-env:") != 2 {
+		t.Errorf("exit %d\n%s", code, out)
+	}
 }

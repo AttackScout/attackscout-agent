@@ -34,7 +34,7 @@ attackscout-agent help               print the usage
 | `--online` | Query api.osv.dev (sends package names, versions and ecosystems only; `affected` also sends the CVE identifier) |
 | `--db DIR` | Database directory (OSV archives, CISA KEV, EPSS, endoflife.date). Default: user cache directory + `attackscout-agent`. For root without `HOME` (a systemd service) or with the `HOME` of another account: `/var/cache/attackscout-agent` (`/Library/Caches/attackscout-agent` on macOS). It is never in `/tmp`; without `HOME`, another account must name one. Root refuses a database that another account can change |
 | `--explain` | Under each finding of the text report: what is wrong in plain words, the risk for the business, the first step and who to tell, and a guide on attackscout.com. The JSON report always has it in `explain` |
-| `--baseline FILE` | Show only the findings absent from `FILE`, a JSON report written earlier by `scan --format json`. A finding is the same when its identifier, path, component name and CVE are the same (an upgrade that keeps the CVE is not new). `--fail-on` applies to the findings left |
+| `--baseline FILE` | Show only the findings absent from `FILE`, a JSON report written earlier by `scan --format json`. A finding is the same when its identifier, path, component name and CVE are the same (an upgrade that keeps the CVE is not new). When `--root` is the directory of the reference under another path (`.` then `/builds/shop`), the paths are compared from it, see [use in CI](ci-integration.md#leave-out-an-example-file). `--fail-on` applies to the findings left |
 | `--min-epss P` | Hide the CVE findings whose EPSS score is below `P` (0 to 1). CVEs listed by CISA as exploited, and CVEs without an EPSS score, are always shown. Ignored, with a warning, when the EPSS file is not downloaded |
 | `--share on\|off` | Anonymous sharing for this run only; see [network](offline-and-network.md#anonymous-statistics-only-with-your-consent) |
 | `--share-preview` | Print on stderr the anonymous summary that would be shared, and send nothing |
@@ -112,7 +112,7 @@ Flags may come before, between or after the two files. `diff` reads two files an
 | `0` | Success; `affected`: a source says that the server is not affected |
 | `1` | A finding reached `--fail-on` (`diff`: a new finding); `affected`: the server is affected; `db update`: a source failed |
 | `2` | Usage error: no command, unknown command or flag, unknown format, severity or language, output file not writable, unreadable `--baseline` or `diff` report |
-| `3` | `affected` cannot tell: no source rules the CVE out (nothing published by the distribution, kernel of the host, package from another source), a file or a directory that could not be read, CVE databases missing, outdated or partly unreadable, distribution or release not covered. Treat it as "to check", never as "not affected" |
+| `3` | `affected` cannot tell: no source rules the CVE out (nothing published by the distribution, kernel of the host, package from another source), a file or a directory that could not be read, CVE databases missing, outdated or partly unreadable, distribution or release not covered. Treat it as "to check", never as "not affected". `scan`: a directory given with `--root` or `--project` does not exist or cannot be read, and no finding reached `--fail-on`: nothing was checked there |
 
 `attackscout-agent help`, `--help` and `scan --help` or `db update --help` print the usage, with these codes and examples, on the standard output and exit `0`.
 

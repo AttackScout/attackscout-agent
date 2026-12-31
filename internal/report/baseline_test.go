@@ -32,7 +32,7 @@ func TestBaselineRoundTrip(t *testing.T) {
 	up.Version = "4.17.20-patched"
 	next := append([]scan.Finding{}, r.Findings...)
 	next = append(next, scan.Finding{ID: "vulnerable-component", Component: &up, Vuln: &ghsa}, scan.Finding{ID: "sensitive-env", Path: "/new/.env"})
-	kept, hidden := base.Filter(next)
+	kept, hidden := base.Filter(next, r.Root)
 	if len(kept) != 1 || kept[0].Path != "/new/.env" || hidden != len(next)-1 {
 		t.Fatalf("kept %+v hidden %d", kept, hidden)
 	}

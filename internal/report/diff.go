@@ -37,6 +37,8 @@ func (f SavedFinding) Key() string { return findingKey(f.ID, f.Path, f.Component
 // Saved is what a JSON report holds: its findings, and what it could not say.
 type Saved struct {
 	Findings []SavedFinding
+	// Root is the web root of that scan, as it was given.
+	Root string
 	// partial are the checks that were not done or not completely.
 	partial map[string]bool
 	// incomplete: the CVEs were not looked up, or something could not be read.
@@ -63,6 +65,7 @@ func LoadReport(path string) (Saved, error) {
 	}
 	var r struct {
 		Tool   string `json:"tool"`
+		Root   string `json:"root"`
 		Checks []struct {
 			ID      string      `json:"id"`
 			Status  scan.Status `json:"status"`
@@ -99,7 +102,7 @@ func LoadReport(path string) (Saved, error) {
 	if r.Tool != "attackscout-agent" {
 		return none, fmt.Errorf("%s: not a JSON report of attackscout-agent (scan --format json)", path)
 	}
-	out := Saved{Findings: make([]SavedFinding, 0, len(r.Findings)), partial: map[string]bool{}, unchecked: map[string]bool{}}
+	out := Saved{Root: r.Root, Findings: make([]SavedFinding, 0, len(r.Findings)), partial: map[string]bool{}, unchecked: map[string]bool{}}
 	for _, c := range r.Checks {
 		// "not done" is the usual state of a check with nothing to look at (no
 		// certificate): it hides something only when it was done in the other report

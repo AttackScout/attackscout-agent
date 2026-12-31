@@ -173,11 +173,12 @@ Exit codes:
      db update: a source could not be downloaded
   2  usage error (command, flag, format, severity, language), or the report
      could not be written
-  3  affected: could not tell: no source says that this server is not affected (the
-     distribution has published nothing on this CVE, the kernel is the one of the
-     host, a lockfile or a directory could not be read, CVE databases missing
-     or outdated...). The answer gives the reason and
-     where to look. It never means "not affected".
+  3  unknown. scan: a directory given with --root or --project could not be read,
+     nothing was checked there. affected: no source says that this server is not
+     affected (the distribution has published nothing on this CVE, the kernel is
+     the one of the host, a lockfile or a directory could not be read, CVE
+     databases missing or outdated...). The answer gives the reason and where to
+     look. It never means "not affected".
 
 Examples:
   attackscout-agent db update
@@ -325,7 +326,7 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 		_, _ = fmt.Fprintln(stderr, "--min-epss takes a probability between 0 and 1 (for example 0.1)")
 		return ExitUsage
 	}
-	var base report.Baseline
+	var base *report.Baseline
 	if *baseline != "" {
 		if base, err = report.LoadBaseline(*baseline); err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
@@ -354,6 +355,10 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 		*apache = firstDir(e.apache)
 	}
 	var others []string
+	named := append([]string{}, projects...)
+	if *root != "" {
+		named = append(named, *root)
+	}
 	if *root == "" {
 		*root, others = detectRoot(*nginx, *apache, e)
 	}
@@ -388,7 +393,7 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 		}
 	}
 	if base != nil {
-		rep.Findings, rep.BaselineHidden = base.Filter(rep.Findings)
+		rep.Findings, rep.BaselineHidden = base.Filter(rep.Findings, *root)
 	}
 	sh := sharing{"scan", e.now().Sub(start), shareMode, *sharePreview, *lang, *quiet, stderr, e, *format == "json"}
 	out := stdout
@@ -422,6 +427,14 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 			if f.Severity >= threshold {
 				return ExitFindings
 			}
+		}
+	}
+	// a directory that the user named and that cannot be read: nothing was
+	// checked there, and an exit code 0 would say that all is well
+	for _, d := range named {
+		if err := disk.CheckRoot(d); err != nil {
+			_, _ = fmt.Fprintf(stderr, "%s: nothing was checked there, the result is unknown (exit code %d)\n", disk.Why(d, err).Message().Render("en"), ExitUnknown)
+			return ExitUnknown
 		}
 	}
 	return ExitOK

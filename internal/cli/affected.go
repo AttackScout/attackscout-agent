@@ -21,7 +21,8 @@ import (
 	"github.com/attackscout/attackscout-agent/internal/vulns"
 )
 
-// ExitUnknown: "affected" could not tell. It is never an exit code 0: finding
+// ExitUnknown: "affected" could not tell, or "scan" could not read a directory
+// that the user named. It is never an exit code 0: finding
 // nothing is not a proof.
 const ExitUnknown = 3
 

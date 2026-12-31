@@ -260,7 +260,7 @@ It reads certificate **files** on disk. It does not open a connection to your si
 
 Commands: `scan`, `affected CVE-ID` (`--root`, `--project`, `--db`, `--online`, `--json`, `--lang`), `db update` (`--db`, `--ecosystems`; default npm, Packagist, PyPI, NuGet, Go, RubyGems, Maven and the ecosystem of the system), `share status|on|off`, `init github|gitlab` (`--dir`, `--force`, `--stdout`), `badge` (`--report`, `--format markdown|html|url`), `version`, `help`.
 
-Exit codes: `0` success, `1` a finding reached `--fail-on` (`affected`: the server is affected; `db update`: a source failed), `2` usage error, `3` `affected` cannot tell (no source rules the CVE out: nothing published by the distribution, kernel of the host, databases missing or outdated...). In a script, treat `3` as "to check", never as "not affected". Full reference: [command line](docs/command-line-reference.md).
+Exit codes: `0` success, `1` a finding reached `--fail-on` (`affected`: the server is affected; `db update`: a source failed), `2` usage error, `3` unknown: `scan` could not read a directory that you named, or `affected` cannot tell (no source rules the CVE out: nothing published by the distribution, kernel of the host, databases missing or outdated...). In a script, treat `3` as "to check", never as "not affected". Full reference: [command line](docs/command-line-reference.md).
 
 ## Use it in CI
 

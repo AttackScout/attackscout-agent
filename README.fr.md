@@ -257,7 +257,7 @@ Il lit les **fichiers** de certificats sur le disque. Il n'ouvre aucune connexio
 
 Commandes : `scan`, `affected CVE-ID` (`--root`, `--project`, `--db`, `--online`, `--json`, `--lang`), `db update` (`--db`, `--ecosystems` ; par défaut npm, Packagist, PyPI, NuGet, Go, RubyGems, Maven et l'écosystème du système), `share status|on|off`, `init github|gitlab` (`--dir`, `--force`, `--stdout`), `badge` (`--report`, `--format markdown|html|url`), `version`, `help`.
 
-Codes de sortie : `0` succès, `1` un constat atteint `--fail-on` (`affected` : le serveur est concerné ; `db update` : une source a échoué), `2` erreur d'usage, `3` `affected` ne peut pas conclure (aucune source n'exclut la CVE : rien de publié par la distribution, noyau de la machine hôte, fichier ou dossier illisible, bases absentes ou trop vieilles...). Dans un script, traitez `3` comme « à vérifier », jamais comme « non concerné ». Référence complète (en anglais) : [command line](docs/command-line-reference.md).
+Codes de sortie : `0` succès, `1` un constat atteint `--fail-on` (`affected` : le serveur est concerné ; `db update` : une source a échoué), `2` erreur d'usage, `3` inconnu : `scan` n'a pas pu lire un dossier que vous avez nommé, ou `affected` ne peut pas conclure (aucune source n'exclut la CVE : rien de publié par la distribution, noyau de la machine hôte, fichier ou dossier illisible, bases absentes ou trop vieilles...). Dans un script, traitez `3` comme « à vérifier », jamais comme « non concerné ». Référence complète (en anglais) : [command line](docs/command-line-reference.md).
 
 ## Utilisation en CI
 

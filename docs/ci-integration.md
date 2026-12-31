@@ -74,7 +74,7 @@ Then, in CI:
 attackscout-agent scan --repository --fail-on high --baseline .attackscout-baseline.json
 ```
 
-The findings of the reference are hidden and counted ("2 findings already in the baseline report are hidden"); a new `.env`, or the same name in another directory, still fails. The path is the one from the directory scanned: write the reference from the root of the repository. Do not accept a real secret this way: remove it from the repository and its history, and change it.
+The findings of the reference are hidden and counted ("2 findings already in the baseline report are hidden"); a new `.env`, or the same name in another directory, still fails. The paths are compared from `--root`: a reference written with `.` at the root of the repository, and kept there, also works with the full path of the checkout (`$(Build.SourcesDirectory)`, `/builds/group/shop`). One written with a full path on another machine works when the directory has the same name. When the tool is not sure that it is the same directory, it hides nothing: write the reference again. Do not accept a real secret this way: remove it from the repository and its history, and change it.
 
 ## Notes
 
@@ -83,7 +83,7 @@ The findings of the reference are hidden and counted ("2 findings already in the
 - The ready-made integrations stop, with a message, when the vulnerability data cannot be downloaded after two tries: without it, a scan finds nothing and looks like good news. In your own scripts, check the exit code of `db update`.
 - A CI runner sees the checked-out project, not your production server. In CI it is most useful for lockfiles and Terraform files (`--project`); the file and configuration checks need the real web root and configuration, so run those on the server.
 - `attackscout-agent db update` is the only step that needs the network. Keep the database directory (`--db DIR`) between runs to avoid downloading it each time. See [network and offline use](offline-and-network.md).
-- Exit code `2` means a usage error (unknown flag, unknown language, unknown severity).
+- Exit code `2` means a usage error (unknown flag, unknown language, unknown severity). `3`: a directory given with `--root` or `--project` does not exist or cannot be read. Nothing was checked there: do not take it for a success.
 - `--format json` gives a structure with `checks`, `findings` and `components` for scripts; `--format sarif --output results.sarif` feeds code scanning tools.
 - `--no-audit-link` removes the closing link of the text report from CI logs.
 

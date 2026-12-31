@@ -122,7 +122,6 @@ var (
 	errNotRegular = errors.New("not a regular file")
 	errNotDir     = errors.New("not a directory")
 	errTooLarge   = errors.New("file too large")
-	errLinks      = errors.New("too many links")
 )
 
 // Why turns an error into an Unread.
@@ -151,6 +150,16 @@ func Why(path string, err error) Unread {
 		}
 	}
 	return u
+}
+
+// CheckRoot tells whether a directory that the user names can be read, through
+// its links: a scan that cannot enter it has checked nothing.
+func CheckRoot(dir string) error {
+	real, err := Real(dir)
+	if err != nil {
+		return err
+	}
+	return CheckDir(real)
 }
 
 // CheckDir tells why a directory cannot be listed; nil when it can.
@@ -342,34 +351,6 @@ type Walker struct {
 	// Report tells which links to a directory elsewhere are worth reporting (nil: all).
 	Report func(e Entry) bool
 	Log    *Log
-}
-
-// Real resolves the links of a path. The junctions of Windows, which need no
-// right and are the usual links of a site there, are resolved too: Go leaves them as they
-// are, and a walk that starts on one finds nothing.
-func Real(p string) (string, error) {
-	for range 40 {
-		real, err := filepath.EvalSymlinks(p)
-		if err != nil {
-			return "", err
-		}
-		st, err := os.Lstat(real)
-		if err != nil || st.IsDir() || st.Mode().IsRegular() {
-			return real, err
-		}
-		if st, err = os.Stat(real); err != nil || !st.IsDir() {
-			return real, nil
-		}
-		target, err := os.Readlink(real)
-		if err != nil {
-			return "", err // a directory that cannot be entered: never "nothing there"
-		}
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(filepath.Dir(real), target)
-		}
-		p = target
-	}
-	return "", errLinks
 }
 
 // Do calls fn for each entry. fn tells whether to enter a directory; links to
