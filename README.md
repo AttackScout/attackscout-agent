@@ -251,7 +251,7 @@ It reads certificate **files** on disk. It does not open a connection to your si
 | `--online` | Look up CVEs with api.osv.dev instead of the local database |
 | `--db DIR` | Database directory (OSV, CISA KEV, EPSS, endoflife.date). Default: user cache directory + `attackscout-agent`; for root without `HOME`, or with the `HOME` of another account, `/var/cache/attackscout-agent`. Never in `/tmp`. Root refuses a database that another account can change |
 | `--explain` | Under each finding: what is wrong in plain words, the risk, the first step and who to tell, and a guide. Always present in JSON (`explain`) |
-| `--baseline FILE` | Show only the findings absent from `FILE`, a previous `--format json` report. `--fail-on` then applies to new findings only |
+| `--baseline FILE` | Show only the findings absent from `FILE`, a previous `--format json` report of the same machine and the same `--root`; the ones hidden are named. `--fail-on` then applies to new findings only |
 | `--min-epss P` | Hide CVEs whose EPSS score is below `P` (0 to 1, for example `0.1`). CVEs exploited in the wild are always shown |
 | `--repository` | The directory is a checkout of source code, not a site that is served (CI, pre-commit): its `.git` is normal, its permissions are not checked, and this machine is left out. Default directory: the current one |
 | `--share on\|off` | Anonymous sharing for this run (see [anonymous statistics](#anonymous-statistics-only-with-your-consent)) |
@@ -260,7 +260,7 @@ It reads certificate **files** on disk. It does not open a connection to your si
 
 Commands: `scan`, `affected CVE-ID` (`--root`, `--project`, `--db`, `--online`, `--json`, `--lang`), `db update` (`--db`, `--ecosystems`; default npm, Packagist, PyPI, NuGet, Go, RubyGems, Maven and the ecosystem of the system), `share status|on|off`, `init github|gitlab` (`--dir`, `--force`, `--stdout`), `badge` (`--report`, `--format markdown|html|url`), `version`, `help`.
 
-Exit codes: `0` success, `1` a finding reached `--fail-on` (`affected`: the server is affected; `db update`: a source failed), `2` usage error, `3` unknown: `scan` could not read a directory that you named, or `affected` cannot tell (no source rules the CVE out: nothing published by the distribution, kernel of the host, databases missing or outdated...). In a script, treat `3` as "to check", never as "not affected". Full reference: [command line](docs/command-line-reference.md).
+Exit codes: `0` success, `1` a finding reached `--fail-on` (`affected`: the server is affected; `db update`: a source failed), `2` usage error, `3` unknown: `scan` could not read a directory that you named, or `affected` cannot tell (no source rules the CVE out: nothing published by the distribution, kernel of the host, databases missing or outdated...). In a script, treat `3` as "to check", never as "not affected". A check marked "partial" is not a green light: something named in the report was not read, and the code may still be `0`. Full reference: [command line](docs/command-line-reference.md).
 
 ## Use it in CI
 

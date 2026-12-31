@@ -55,8 +55,17 @@ func resolve(p string, left *int) (string, error) {
 	if *left--; *left < 0 {
 		return "", errLinks
 	}
-	if !filepath.IsAbs(target) {
-		target = filepath.Join(parent, target)
+	return resolve(follow(parent, target), left)
+}
+
+// follow gives the place that a link of the directory parent leads to. A target that
+// starts with a separator has no drive letter: it is on the volume of the link.
+func follow(parent, target string) string {
+	switch {
+	case filepath.IsAbs(target):
+		return target
+	case target != "" && os.IsPathSeparator(target[0]):
+		return filepath.VolumeName(parent) + target
 	}
-	return resolve(target, left)
+	return filepath.Join(parent, target)
 }

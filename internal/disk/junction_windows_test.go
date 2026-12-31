@@ -82,3 +82,16 @@ func TestJunctions(t *testing.T) {
 		}
 	}
 }
+
+func TestFollow(t *testing.T) {
+	for _, c := range [][3]string{
+		{`C:\site`, `D:\releases\42`, `D:\releases\42`},
+		{`C:\site`, `\releases\42`, `C:\releases\42`},
+		{`C:\site`, `..\releases\42`, `C:\releases\42`},
+		{`\\server\share\site`, `\releases`, `\\server\share\releases`},
+	} {
+		if got := follow(c[0], c[1]); got != c[2] {
+			t.Errorf("%s from %s: %s, want %s", c[1], c[0], got, c[2])
+		}
+	}
+}

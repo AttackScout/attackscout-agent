@@ -210,67 +210,102 @@ func TestRootThroughLinks(t *testing.T) {
 	}
 }
 
-// A reference is written once, at the root of the repository, and read where the
-// CI puts the checkout.
-func TestReferenceUnderAnotherPath(t *testing.T) {
+// In doubt, the tool shows: a reference hides something only when it was written
+// and is read from the same directory, with the same relative root. A first version
+// trusted the name of the directory, and hid the .env of another project.
+func TestReference(t *testing.T) {
 	work := t.TempDir()
-	repo := filepath.Join(work, "dev", "shop")
 	files := map[string]string{"testdata/key.pem": "x", "public/.env": "x"}
-	putAll(t, repo, files)
+	blog, shop := filepath.Join(work, "blog"), filepath.Join(work, "shop")
+	for _, d := range []string{blog, shop, filepath.Join(work, "ci", "blog")} {
+		putAll(t, d, files)
+	}
 	scan := func(args ...string) (int, string) {
 		code, out, _ := runT(t, hereEnv(), append([]string{"scan", "--quiet", "--no-audit-link", "--fail-on", "high", "--db", filepath.Join(work, "db")}, args...)...)
 		return code, out
 	}
-	write := func(file string, args ...string) {
+	write := func(file string, args ...string) string {
 		t.Helper()
 		if code, _ := scan(append(args, "--fail-on", "none", "--format", "json", "--output", file)...); code != ExitOK {
 			t.Fatal(code)
 		}
+		data, err := os.ReadFile(file) //nolint:gosec // written by the test
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
 	}
-	ref, full := filepath.Join(repo, "ref.json"), filepath.Join(work, "full.json")
-	t.Chdir(repo)
-	write("ref.json", "--repository")
-	write(full, "--repository", "--root", repo)
-	// the same repository, on another machine
-	ci := filepath.Join(work, "ci", "shop")
-	putAll(t, ci, files)
-	data, err := os.ReadFile(ref)
-	if err != nil {
-		t.Fatal(err)
-	}
-	putAll(t, ci, map[string]string{"ref.json": string(data)})
-	moved, err := os.ReadFile(full)
-	if err != nil {
-		t.Fatal(err)
-	}
-	putAll(t, work, map[string]string{"windows.json": strings.ReplaceAll(string(moved), jsonPath(t, repo), `D:\\work\\shop`)})
+	t.Chdir(blog)
+	dot := write("ref.json", "--repository")
+	write("public.json", "--root", "public")
+	full := write(filepath.Join(work, "full.json"), "--root", filepath.Join(blog, "public"))
+	// written on a machine where the project was elsewhere, with the same name
+	gone := strings.ReplaceAll(full, jsonPath(t, blog), "/home/alice/blog")
+	putAll(t, work, map[string]string{"gone.json": gone, "ci/blog/ref.json": dot, "shop/public/gone.json": gone})
 
-	same := [][]string{
-		{"--root", repo, "--baseline", ref}, {"--root", ".", "--baseline", ref}, {"--root", ".", "--baseline", full},
-		{"--root", ci, "--baseline", filepath.Join(ci, "ref.json")},
-		{"--root", ci, "--baseline", filepath.Join(work, "windows.json")},
-	}
-	for _, args := range same {
-		if code, out := scan(append([]string{"--repository"}, args...)...); code != ExitOK || !strings.Contains(out, "2 findings already in the baseline") {
+	hidden := func(args ...string) {
+		t.Helper()
+		if code, out := scan(args...); code != ExitOK || !strings.Contains(out, "already in the baseline") {
 			t.Errorf("%v: exit %d\n%s", args, code, out)
 		}
 	}
-	// a new secret, whose name is known in another directory
-	for _, d := range []string{repo, ci} {
-		putAll(t, d, map[string]string{".env": "x", "public/key.pem": "x"})
-	}
-	for _, args := range same {
-		if code, out := scan(append([]string{"--repository"}, args...)...); code != ExitFindings || !strings.Contains(out, ".env (") || !strings.Contains(out, "key.pem (") {
-			t.Errorf("%v: a new secret is hidden, exit %d\n%s", args, code, out)
+	shown := func(why string, args ...string) {
+		t.Helper()
+		if code, out := scan(args...); code != ExitFindings || !strings.Contains(out, "sensitive-env:") || !strings.Contains(out, why) || !strings.Contains(out, "nothing is hidden") {
+			t.Errorf("%v: a secret is hidden, exit %d\n%s", args, code, out)
 		}
 	}
-	// the reference of public/ does not speak of the whole repository
-	public := filepath.Join(work, "public.json")
-	write(public, "--root", filepath.Join(repo, "public"))
-	if code, out := scan("--root", repo, "--baseline", public); code != ExitFindings || !strings.Contains(out, "root: "+repo) || strings.Count(out, "sensitive-env:") != 1 {
-		t.Errorf("exit %d\n%s", code, out)
+	const root, elsewhere = "it was written with --root", "run the scan from the directory of"
+
+	hidden("--repository", "--baseline", "ref.json")
+	hidden("--repository", "--root", "./", "--baseline", filepath.Join(blog, "ref.json"))
+	hidden("--root", "public", "--baseline", "public.json")
+	hidden("--root", filepath.Join(blog, "public"), "--baseline", filepath.Join(work, "full.json"))
+	shown(root, "--root", blog, "--baseline", "ref.json")     // a full path
+	shown(root, "--root", "public", "--baseline", "ref.json") // another directory
+	shown(root, "--root", ".", "--baseline", "public.json")
+	shown(root, "--root", "public", "--baseline", filepath.Join(work, "full.json"))
+	shown(root, "--root", filepath.Join(blog, "public")+string(filepath.Separator), "--baseline", filepath.Join(work, "full.json"))
+	// each finding that is hidden is named, with its severity
+	for format, want := range map[string][]string{
+		"text":     {"  - [CRITICAL] sensitive-env: public/.env", "  - [CRITICAL] sensitive-private-key: testdata/key.pem"},
+		"markdown": {"- `[CRITICAL] sensitive-env: public/.env`", "- `[CRITICAL] sensitive-private-key: testdata/key.pem`"},
+		"json":     {`"baseline_hidden": 2`, `"[CRITICAL] sensitive-env: public/.env"`, `"[CRITICAL] sensitive-private-key: testdata/key.pem"`},
+	} {
+		_, out := scan("--repository", "--baseline", "ref.json", "--format", format)
+		out = strings.ReplaceAll(strings.ReplaceAll(out, `\\`, "/"), `\`, "/")
+		for _, w := range want {
+			if !strings.Contains(out, w) {
+				t.Errorf("%s: missing %s\n%s", format, w, out)
+			}
+		}
 	}
-	if code, out := scan("--root", ci, "--baseline", public); code != ExitFindings || strings.Count(out, "sensitive-env:") != 2 {
-		t.Errorf("exit %d\n%s", code, out)
+	if _, out := scan("--root", blog, "--baseline", "ref.json", "--format", "json"); !strings.Contains(out, `"baseline_not_used": "The --baseline report was not used`) {
+		t.Error(out)
+	}
+	shown(root, "--root", ".", "--baseline", filepath.Join(work, "gone.json"))
+	shown(elsewhere, "--root", ".", "--baseline", filepath.Join(work, "ci", "blog", "ref.json"))
+
+	// the repository, checked out elsewhere
+	t.Chdir(filepath.Join(work, "ci", "blog"))
+	hidden("--repository", "--baseline", "ref.json")
+	putAll(t, ".", map[string]string{".env": "x"})
+	if code, out := scan("--repository", "--baseline", "ref.json"); code != ExitFindings || !strings.Contains(out, "web root: .env (") || strings.Contains(out, "public/.env") {
+		t.Errorf("a new secret: exit %d\n%s", code, out)
+	}
+
+	// from a directory below
+	t.Chdir(filepath.Join(blog, "public"))
+	shown(elsewhere, "--root", ".", "--baseline", filepath.Join("..", "ref.json"))
+	shown(root, "--root", filepath.Join(blog, "public"), "--baseline", filepath.Join("..", "ref.json"))
+
+	// another project, whose directory has the same name
+	t.Chdir(filepath.Join(shop, "public"))
+	shown(root, "--root", filepath.Join(shop, "public"), "--baseline", "gone.json")
+	shown(root, "--root", ".", "--baseline", "gone.json")
+	for format, lang := range map[string]string{"markdown": "fr", "text": "fr"} {
+		if _, out := scan("--root", ".", "--baseline", "gone.json", "--format", format, "--lang", lang); !strings.Contains(out, "rien n'est masqué") {
+			t.Errorf("%s\n%s", format, out)
+		}
 	}
 }

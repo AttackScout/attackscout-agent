@@ -248,7 +248,7 @@ Il lit les **fichiers** de certificats sur le disque. Il n'ouvre aucune connexio
 | `--online` | Cherche les CVE avec api.osv.dev au lieu de la base locale |
 | `--db DIR` | Répertoire des bases (OSV, KEV de la CISA, EPSS, endoflife.date). Par défaut : cache utilisateur + `attackscout-agent` ; pour root sans `HOME`, ou avec le `HOME` d'un autre compte, `/var/cache/attackscout-agent`. Jamais dans `/tmp`. Root refuse une base qu'un autre compte peut modifier |
 | `--explain` | Sous chaque constat : ce qui pèche en mots simples, le risque, la première action et qui prévenir, et un guide. Toujours présent en JSON (`explain`) |
-| `--baseline FILE` | N'affiche que les constats absents de `FILE`, un rapport `--format json` précédent. `--fail-on` ne porte alors que sur les nouveaux constats |
+| `--baseline FILE` | N'affiche que les constats absents de `FILE`, un rapport `--format json` précédent de la même machine et du même `--root` ; ceux qu'il écarte sont nommés. `--fail-on` ne porte alors que sur les nouveaux constats |
 | `--min-epss P` | Masque les CVE dont le score EPSS est sous `P` (0 à 1, par exemple `0.1`). Les CVE exploitées activement restent affichées |
 | `--repository` | Le dossier est une copie de code source, pas un site servi (CI, pre-commit) : son `.git` est normal, ses droits ne sont pas contrôlés, et cette machine est laissée de côté. Dossier par défaut : le dossier courant |
 | `--share on\|off` | Partage anonyme pour cette exécution (voir [statistiques anonymes](#statistiques-anonymes-seulement-avec-votre-accord)) |
@@ -257,7 +257,7 @@ Il lit les **fichiers** de certificats sur le disque. Il n'ouvre aucune connexio
 
 Commandes : `scan`, `affected CVE-ID` (`--root`, `--project`, `--db`, `--online`, `--json`, `--lang`), `db update` (`--db`, `--ecosystems` ; par défaut npm, Packagist, PyPI, NuGet, Go, RubyGems, Maven et l'écosystème du système), `share status|on|off`, `init github|gitlab` (`--dir`, `--force`, `--stdout`), `badge` (`--report`, `--format markdown|html|url`), `version`, `help`.
 
-Codes de sortie : `0` succès, `1` un constat atteint `--fail-on` (`affected` : le serveur est concerné ; `db update` : une source a échoué), `2` erreur d'usage, `3` inconnu : `scan` n'a pas pu lire un dossier que vous avez nommé, ou `affected` ne peut pas conclure (aucune source n'exclut la CVE : rien de publié par la distribution, noyau de la machine hôte, fichier ou dossier illisible, bases absentes ou trop vieilles...). Dans un script, traitez `3` comme « à vérifier », jamais comme « non concerné ». Référence complète (en anglais) : [command line](docs/command-line-reference.md).
+Codes de sortie : `0` succès, `1` un constat atteint `--fail-on` (`affected` : le serveur est concerné ; `db update` : une source a échoué), `2` erreur d'usage, `3` inconnu : `scan` n'a pas pu lire un dossier que vous avez nommé, ou `affected` ne peut pas conclure (aucune source n'exclut la CVE : rien de publié par la distribution, noyau de la machine hôte, fichier ou dossier illisible, bases absentes ou trop vieilles...). Dans un script, traitez `3` comme « à vérifier », jamais comme « non concerné ». Un contrôle « partiel » n'est pas un feu vert : quelque chose, nommé dans le rapport, n'a pas été lu, et le code peut rester `0`. Référence complète (en anglais) : [command line](docs/command-line-reference.md).
 
 ## Utilisation en CI
 

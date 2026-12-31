@@ -154,6 +154,17 @@
       "minimum": 0,
       "description": "Findings hidden because they are in the --baseline report."
     },
+    "baseline_hidden_findings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Each finding hidden by --baseline: severity, identifier and file."
+    },
+    "baseline_not_used": {
+      "type": "string",
+      "description": "Why the --baseline report was not used: nothing is hidden."
+    },
     "epss_filtered": {
       "type": "integer",
       "minimum": 0,

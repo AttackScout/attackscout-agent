@@ -92,11 +92,15 @@ func TestBaseline(t *testing.T) {
 	db := localDB(t)
 	proj := npmOnly(t)
 	base := filepath.Join(t.TempDir(), "base.json")
-	if code, _, errs := runT(t, testEnv(), "scan", "--project", proj, "--db", db, "--format", "json", "--output", base); code != ExitOK {
+	if code, _, errs := runT(t, hereEnv(), "scan", "--root", proj, "--project", proj, "--db", db, "--format", "json", "--output", base); code != ExitOK {
 		t.Fatal(errs)
 	}
-	code, out, _ := runT(t, testEnv(), "scan", "--project", proj, "--db", db, "--baseline", base, "--fail-on", "low")
-	if code != ExitOK || strings.Contains(out, "CVE-2021-23337") || !strings.Contains(out, "already in the baseline report are hidden") {
+	code, out, _ := runT(t, hereEnv(), "scan", "--root", proj, "--project", proj, "--db", db, "--baseline", base, "--fail-on", "low")
+	if code != ExitOK || !strings.Contains(out, "vulnerable-component: CVE-2021-23337 lodash") || !strings.Contains(out, "already in the baseline report are hidden") {
+		t.Fatalf("%d\n%s", code, out)
+	}
+	// without --root, nothing says that it is the same directory
+	if code, out, _ = runT(t, hereEnv(), "scan", "--project", proj, "--db", db, "--baseline", base, "--fail-on", "low"); code != ExitFindings || !strings.Contains(out, "nothing is hidden: give the same --root") {
 		t.Fatalf("%d\n%s", code, out)
 	}
 	// without the baseline, the CVE fails the build

@@ -122,7 +122,9 @@ type Report struct {
 	EPSSLoaded bool     `json:"epss_loaded"`
 	EPSSDate   string   `json:"epss_date,omitempty"`
 	// BaselineHidden: findings hidden because they are in the --baseline report.
-	BaselineHidden int `json:"baseline_hidden,omitempty"`
+	BaselineHidden []Finding `json:"-"`
+	// BaselineUnused says why the --baseline report hid nothing.
+	BaselineUnused i18n.Msg `json:"-"`
 	// EPSSFiltered: CVE findings hidden by --min-epss.
 	EPSSFiltered int `json:"epss_filtered,omitempty"`
 	// Accepted are the version control directories that --repository made

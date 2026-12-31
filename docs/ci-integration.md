@@ -74,7 +74,12 @@ Then, in CI:
 attackscout-agent scan --repository --fail-on high --baseline .attackscout-baseline.json
 ```
 
-The findings of the reference are hidden and counted ("2 findings already in the baseline report are hidden"); a new `.env`, or the same name in another directory, still fails. The paths are compared from `--root`: a reference written with `.` at the root of the repository, and kept there, also works with the full path of the checkout (`$(Build.SourcesDirectory)`, `/builds/group/shop`). One written with a full path on another machine works when the directory has the same name. When the tool is not sure that it is the same directory, it hides nothing: write the reference again. Do not accept a real secret this way: remove it from the repository and its history, and change it.
+Each finding that the reference hides is named in the report, with its severity and its file: read this list. A new `.env`, or the same name in another directory, still fails. Do not accept a real secret this way: remove it from the repository and its history, and change it.
+
+In doubt, the tool hides nothing, and one line of the report says why. The reference is used in two cases only:
+
+- `--root` is the same relative path as in the reference (`.` with `--repository`), and the scan runs from the directory where the reference stands: keep it at the root of the repository, and run the scan from there. With the Azure DevOps template, set `path` to `.`;
+- `--root` is exactly the same full path (`/var/www/html`): the nightly scan of one server. **A reference belongs to one machine: do not copy it to another one.** The same path there may hold another `.env`, and the tool cannot know it.
 
 ## Notes
 

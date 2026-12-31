@@ -5,9 +5,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
 
+	"github.com/attackscout/attackscout-agent/internal/i18n"
 	"github.com/attackscout/attackscout-agent/internal/scan"
 )
 
@@ -28,9 +28,7 @@ func findingKey(id, path, component, vuln string) string {
 func slashed(p string) string { return strings.ReplaceAll(p, `\`, "/") }
 
 // Key returns the baseline key of a finding.
-func Key(f scan.Finding) string { return keyAt(f, f.Path) }
-
-func keyAt(f scan.Finding, path string) string {
+func Key(f scan.Finding) string {
 	comp, vuln := "", ""
 	if f.Component != nil {
 		comp = f.Component.Name
@@ -38,7 +36,7 @@ func keyAt(f scan.Finding, path string) string {
 	if f.Vuln != nil {
 		vuln = f.Vuln.CVE()
 	}
-	return findingKey(f.ID, path, comp, vuln)
+	return findingKey(f.ID, f.Path, comp, vuln)
 }
 
 // LoadBaseline reads a JSON report written by "scan --format json".
@@ -50,79 +48,74 @@ func LoadBaseline(path string) (*Baseline, error) {
 	return &Baseline{file: path, saved: saved}, nil
 }
 
-// Filter keeps the findings absent from the baseline and returns how many
-// were hidden. root is the web root of this scan. When it is the directory of the
-// reference under another name (. and /builds/site), the paths are compared from it.
-func (b *Baseline) Filter(fs []scan.Finding, root string) ([]scan.Finding, int) {
-	at := func(p, _ string) string { return p }
-	if sameRoot(b.saved.Root, b.file, root) {
-		at = fromRoot
+// Filter keeps the findings absent from the baseline and returns the ones that
+// are hidden: the report names them all. root is the web root of this scan. When it is not sure that the
+// reference speaks of the same directory, nothing is hidden, and the message says why.
+func (b *Baseline) Filter(fs []scan.Finding, root string) (kept, hidden []scan.Finding, unused i18n.Msg) {
+	if m := b.unused(root); !m.IsZero() {
+		return fs, nil, m
 	}
 	known := map[string]bool{}
 	for _, f := range b.saved.Findings {
-		f.Path = at(f.Path, b.saved.Root)
 		known[f.Key()] = true
 	}
-	out := fs[:0:0]
-	n := 0
 	for _, f := range fs {
-		if known[keyAt(f, at(f.Path, root))] {
-			n++
+		if known[Key(f)] {
+			hidden = append(hidden, f)
 			continue
 		}
-		out = append(out, f)
+		kept = append(kept, f)
 	}
-	return out, n
+	return kept, hidden, i18n.Msg{}
 }
 
-// reAbsolute: absolute on Linux or on Windows, whatever the system of this scan.
-var reAbsolute = regexp.MustCompile(`^(/|[A-Za-z]:/)`)
-
-// sameRoot tells whether the root of the reference (old, written in file) is the
-// one of this scan. It must be sure: the .env of public/, once accepted, says nothing
-// about the one that appears next to it.
-func sameRoot(old, file, now string) bool {
-	if old == "" || now == "" {
-		return false
+// unused says why the reference cannot be used for a scan of root. A .env that is
+// hidden by mistake is worse than one that is shown again: the name of a directory
+// proves nothing. Two cases only: the same full path, to the letter, on the server where
+// the reference was written; or the same relative path (.), from the directory where the
+// reference stands.
+func (b *Baseline) unused(root string) i18n.Msg {
+	old := b.saved.Root
+	if old == "" || root == "" {
+		return i18n.M("report.baseline.noroot")
 	}
-	same := func(d string) bool {
-		a, err := os.Stat(d)
-		if err != nil {
-			return false
+	if old == root && filepath.IsAbs(root) {
+		return i18n.Msg{}
+	}
+	relative := func(p string) bool { return filepath.IsLocal(filepath.FromSlash(slashed(p))) }
+	if !relative(old) || !relative(root) || path.Clean(slashed(old)) != path.Clean(slashed(root)) {
+		return i18n.M("report.baseline.root", i18n.Printable(old), i18n.Printable(root))
+	}
+	here, err := os.Stat(".")
+	if err == nil {
+		if there, terr := os.Stat(filepath.Dir(b.file)); terr == nil && os.SameFile(here, there) {
+			return i18n.Msg{}
 		}
-		b, err := os.Stat(now)
-		return err == nil && os.SameFile(a, b)
 	}
-	if same(old) {
-		return true
-	}
-	if !reAbsolute.MatchString(slashed(old)) {
-		// the reference is kept where it was written, at the root of the repository
-		return same(filepath.Join(filepath.Dir(file), filepath.FromSlash(slashed(old))))
-	}
-	if _, err := os.Stat(old); err == nil {
-		return false // another directory of this machine
-	}
-	// from another machine: the name of the directory must be the same
-	abs, err := filepath.Abs(now)
-	return err == nil && path.Base(slashed(old)) == filepath.Base(abs)
+	return i18n.M("report.baseline.elsewhere", i18n.Printable(b.file))
 }
 
-// fromRoot gives a path from the root, marked: it is never the one of a file
-// elsewhere. A path that is not under the root stays as it is.
-func fromRoot(p, root string) string {
-	if p == "" {
-		return p
-	}
-	full, r := path.Clean(slashed(p)), path.Clean(slashed(root))
-	if r == "." {
-		if reAbsolute.MatchString(full) || full == ".." || strings.HasPrefix(full, "../") {
-			return p
+// hiddenLines names each finding that the reference hides: its severity and its
+// file. The exposed files come first, before the CVEs.
+func hiddenLines(r scan.Report, lang string) []string {
+	var files, others []string
+	for _, f := range r.BaselineHidden {
+		where := f.Path
+		if f.Component != nil {
+			if where == "" {
+				where = f.Component.Source
+			}
+			where = strings.TrimSpace(f.Component.Name + " " + where)
 		}
-		return "<root>/" + full
+		if f.Vuln != nil {
+			where = f.Vuln.CVE() + " " + where
+		}
+		line := fmt.Sprintf("[%s] %s: %s", i18n.M("sev."+f.Severity.String()).Render(lang), f.ID, i18n.Printable(where))
+		if f.Component == nil {
+			files = append(files, line)
+		} else {
+			others = append(others, line)
+		}
 	}
-	if rel, ok := strings.CutPrefix(full, strings.TrimSuffix(r, "/")+"/"); ok {
-		return "<root>/" + rel
-	}
-	return p
+	return append(files, others...)
 }

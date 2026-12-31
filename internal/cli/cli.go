@@ -393,7 +393,7 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 		}
 	}
 	if base != nil {
-		rep.Findings, rep.BaselineHidden = base.Filter(rep.Findings, *root)
+		rep.Findings, rep.BaselineHidden, rep.BaselineUnused = base.Filter(rep.Findings, *root)
 	}
 	sh := sharing{"scan", e.now().Sub(start), shareMode, *sharePreview, *lang, *quiet, stderr, e, *format == "json"}
 	out := stdout

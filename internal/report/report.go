@@ -256,8 +256,14 @@ func TextWith(w io.Writer, r scan.Report, version, lang string, o TextOptions) e
 	} else if !r.KEVLoaded {
 		fmt.Fprintf(&b, "%s\n", t("report.kev.missing"))
 	}
-	if r.BaselineHidden > 0 {
-		fmt.Fprintf(&b, "%s\n", t("report.baseline.hidden", r.BaselineHidden))
+	if !r.BaselineUnused.IsZero() {
+		fmt.Fprintf(&b, "%s\n", r.BaselineUnused.Render(lang))
+	}
+	if n := len(r.BaselineHidden); n > 0 {
+		fmt.Fprintf(&b, "%s\n", t("report.baseline.hidden", n))
+		for _, l := range hiddenLines(r, lang) {
+			fmt.Fprintf(&b, "  - %s\n", l)
+		}
 	}
 	if r.EPSSFiltered > 0 {
 		fmt.Fprintf(&b, "%s\n", t("report.epss.filtered", r.EPSSFiltered))
@@ -347,6 +353,8 @@ type jsonReport struct {
 	EPSSLoaded  bool           `json:"epss_loaded"`
 	EPSSDate    string         `json:"epss_date,omitempty"`
 	Hidden      int            `json:"baseline_hidden,omitempty"`
+	HiddenList  []string       `json:"baseline_hidden_findings,omitempty"`
+	NotUsed     string         `json:"baseline_not_used,omitempty"`
 	Filtered    int            `json:"epss_filtered,omitempty"`
 }
 
@@ -361,9 +369,12 @@ func JSON(w io.Writer, r scan.Report, version, lang string) error {
 		NetworkUsed: r.CVEMode == "online" || r.Summary != nil, Summarized: r.Summary, CVEMode: r.CVEMode, EOLDataDate: r.EOLDate,
 		Root: r.Root, Nginx: r.Nginx, Apache: r.Apache, Summary: Counts(r.Findings), Unchecked: r.Unchecked, Accepted: r.Accepted,
 		ReadErrors: Unread(r.Missing, lang), KEVLoaded: r.KEVLoaded, Exploited: r.Exploited,
-		EPSSLoaded: r.EPSSLoaded, EPSSDate: r.EPSSDate, Hidden: r.BaselineHidden, Filtered: r.EPSSFiltered,
+		EPSSLoaded: r.EPSSLoaded, EPSSDate: r.EPSSDate, Hidden: len(r.BaselineHidden), HiddenList: hiddenLines(r, lang), Filtered: r.EPSSFiltered,
 		Unfixed: r.Unfixed,
 		Checks:  []jsonCheck{}, Components: streamed, Findings: streamed}
+	if !r.BaselineUnused.IsZero() {
+		out.NotUsed = r.BaselineUnused.Render(lang)
+	}
 	for _, c := range r.Checks {
 		out.Checks = append(out.Checks, jsonCheck{ID: c.ID, Name: i18n.M("check." + c.ID).Render(lang), Status: c.Status, Note: checkNote(r, c, lang), Missing: c.Missing})
 	}
