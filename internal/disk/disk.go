@@ -335,6 +335,9 @@ type Walker struct {
 	Shallow  bool
 	// MaxFiles stops the walk (0: no limit).
 	MaxFiles int
+	// Skip is a directory left out: the one of the CVE databases, which a CI job
+	// keeps inside of the project.
+	Skip string
 	// Within are the other directories read by the same scan: a link to one of
 	// them hides nothing.
 	Within []string
@@ -361,6 +364,11 @@ func (w Walker) Do(fn func(e Entry) bool) error {
 			within = append(within, r)
 		}
 	}
+	skip := ""
+	if w.Skip != "" {
+		skip, _ = filepath.EvalSymlinks(w.Skip)
+		skip, _ = filepath.Abs(skip)
+	}
 	count := 0
 	return filepath.WalkDir(real, func(p string, d fs.DirEntry, err error) error {
 		rel, _ := filepath.Rel(real, p)
@@ -371,6 +379,11 @@ func (w Walker) Do(fn func(e Entry) bool) error {
 		}
 		if p == real {
 			return nil
+		}
+		if d.IsDir() && skip != "" && d.Name() == filepath.Base(skip) {
+			if abs, err := filepath.Abs(p); err == nil && abs == skip {
+				return fs.SkipDir
+			}
 		}
 		if count++; w.MaxFiles > 0 && count > w.MaxFiles {
 			w.Log.Add(Unread{Path: w.Root, Code: Count})

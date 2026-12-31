@@ -4,9 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 
+	"github.com/attackscout/attackscout-agent/internal/eol"
+	"github.com/attackscout/attackscout-agent/internal/i18n"
+	"github.com/attackscout/attackscout-agent/internal/inventory"
 	"github.com/attackscout/attackscout-agent/internal/scan"
 	"github.com/attackscout/attackscout-agent/internal/vulns"
 )
@@ -76,8 +80,10 @@ func LoadReport(path string) (Saved, error) {
 			Fix       string `json:"fix"`
 			Path      string `json:"path"`
 			Component *struct {
-				Name    string `json:"name"`
-				Version string `json:"version"`
+				Kind      string `json:"kind"`
+				Name      string `json:"name"`
+				Version   string `json:"version"`
+				Ecosystem string `json:"ecosystem"`
 			} `json:"component"`
 			Vuln *struct {
 				ID      string   `json:"id"`
@@ -115,8 +121,10 @@ func LoadReport(path string) (Saved, error) {
 		if err != nil || s.Rank < 0 {
 			s.Rank = scan.Info
 		}
+		kind, eco := "", ""
 		if f.Component != nil {
 			s.Component, s.Version = f.Component.Name, f.Component.Version
+			kind, eco = f.Component.Kind, f.Component.Ecosystem
 		}
 		if f.Vuln != nil {
 			s.CVE, s.Fixed, s.KEV = f.Vuln.ID, f.Vuln.Fixed, f.Vuln.KEV
@@ -129,10 +137,73 @@ func LoadReport(path string) (Saved, error) {
 				}
 			}
 		}
+		s.clean(kind, eco)
 		out.Findings = append(out.Findings, s)
 	}
 	return out, nil
 }
+
+var (
+	reSavedID = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._:-]{0,99}$`)
+	reLink    = regexp.MustCompile(`https:/{2}[^\s"'<>()]+`)
+)
+
+// clean applies to a report read from a file the rules of a scan. The reports of
+// 0.3.3 and before may hold the address of a private registry, with its token,
+// in the place of a version, and in the sentence that quotes it: comparing two of them
+// would print it again.
+func (f *SavedFinding) clean(kind, eco string) {
+	hidden := false
+	keep := func(s *string, ok bool) {
+		if *s != "" && !ok {
+			*s, hidden = "", true
+		}
+	}
+	keep(&f.ID, reSavedID.MatchString(f.ID))
+	keep(&f.Check, reSavedID.MatchString(f.Check))
+	keep(&f.CVE, reSavedID.MatchString(f.CVE))
+	keep(&f.Path, !inventory.HasAddress(f.Path))
+	keep(&f.Version, inventory.ValidVersion(eco, f.Version))
+	keep(&f.Fixed, inventory.ValidVersion("", f.Fixed))
+	keep(&f.Component, kind == "" && inventory.ValidName("", f.Component) || inventory.ValidComponent(kind, eco, f.Component))
+	if f.ID == "" {
+		f.ID = "finding"
+	}
+	if f.Rank >= 0 {
+		f.Severity = f.Rank.String()
+	}
+	if hidden || !linksOnly(f.Message) || !linksOnly(f.Fix) {
+		// the sentences quote what was removed: they are written again, without it
+		f.Message, f.Fix = strings.TrimSuffix(strings.TrimPrefix(f.Component+": "+f.CVE, ": "), ": "), ""
+	}
+	f.Message, f.Fix = i18n.Printable(f.Message), i18n.Printable(f.Fix)
+}
+
+// linksOnly tells whether the only addresses of a text are the pages that this
+// tool cites.
+func linksOnly(s string) bool {
+	for _, l := range reLink.FindAllString(s, -1) {
+		if !cited[hostOf(l)] {
+			return false
+		}
+	}
+	return !inventory.HasAddress(reLink.ReplaceAllString(s, " "))
+}
+
+func hostOf(link string) string {
+	_, host, _ := strings.Cut(link, "//")
+	host, _, _ = strings.Cut(host, "/")
+	return strings.TrimRight(host, ".,;")
+}
+
+// cited are the sites of the end-of-life table.
+var cited = func() map[string]bool {
+	out := map[string]bool{}
+	for _, p := range eol.Default().Products {
+		out[hostOf(p.Link)] = true
+	}
+	return out
+}()
 
 // Diff compares two reports of the same server.
 type Diff struct {

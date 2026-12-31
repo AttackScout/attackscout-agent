@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/attackscout/attackscout-agent/internal/share"
+	"github.com/attackscout/attackscout-agent/internal/vulns"
 )
 
 // The defects of 0.3.3 found on 31 December 2026: Debian 12 "concerned" by the
@@ -321,4 +324,106 @@ func TestShareOffWinsOverTheVariable(t *testing.T) {
 	if _, errs = scan(); sent != 2 || strings.Contains(errs, "ignored") {
 		t.Errorf("share on again: %d\n%s", sent, errs)
 	}
+}
+
+// A healthy checkout failed in CI: its .git was "exposed", as in a web root.
+func TestRepository(t *testing.T) {
+	repo := t.TempDir()
+	write := func(p string) {
+		f := filepath.Join(repo, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(f), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("x\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".git/HEAD")
+	write("other/.git/HEAD")
+	write("README.md")
+	// the databases that a GitLab job keeps in the project
+	db := filepath.Join(repo, ".attackscout-db")
+	write(".attackscout-db/osv-scalibr/npm/all.zip")
+	scan := func(args ...string) (int, string) {
+		code, out, _ := runT(t, testEnv(), append([]string{"scan", "--quiet", "--no-audit-link", "--db", db, "--fail-on", "low"}, args...)...)
+		return code, out
+	}
+	if code, out := scan("--repository", "--root", repo, "--project", repo); code != ExitOK || !strings.Contains(out, "checkout") && !strings.Contains(out, "Windows") {
+		t.Errorf("healthy checkout: exit %d\n%s", code, out)
+	}
+	// a server: the same directory is a leak
+	if code, out := scan("--root", repo, "--sysroot", ""); code != ExitFindings || strings.Count(out, "sensitive-vcs") != 2 || strings.Contains(out, "sensitive-backup") {
+		t.Errorf("web root: exit %d\n%s", code, out)
+	}
+	// in a checkout, one that would be served still is
+	for _, p := range []string{"public/.git/HEAD", "sites/WWW/a/.git/HEAD"} {
+		write(p)
+	}
+	if code, out := scan("--repository", "--root", repo); code != ExitFindings || strings.Count(out, "sensitive-vcs") != 2 {
+		t.Errorf("served directories: exit %d\n%s", code, out)
+	}
+	if code, out := scan("--repository", "--root", filepath.Join(repo, "public")); code != ExitFindings || !strings.Contains(out, "sensitive-vcs") {
+		t.Errorf("--root public: exit %d\n%s", code, out)
+	}
+	// a repository may be called web, or public
+	named := filepath.Join(t.TempDir(), "web")
+	if err := os.MkdirAll(filepath.Join(named, ".git"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := scan("--repository", "--project", named); code != ExitOK {
+		t.Errorf("repository called web: exit %d\n%s", code, out)
+	}
+	// secrets are never normal
+	write(".env")
+	write("deploy/server.key")
+	if _, out := scan("--repository", "--root", repo); !strings.Contains(out, "sensitive-env") || !strings.Contains(out, "sensitive-private-key") {
+		t.Error(out)
+	}
+	// the current directory, and nothing of the machine
+	t.Chdir(named)
+	e := testEnv()
+	e.exec = func(string, ...string) (string, error) { return "PHP 7.4.3", nil }
+	if code, out, _ := runT(t, e, "scan", "--repository", "--quiet", "--fail-on", "low", "--db", t.TempDir()); code != ExitOK || !strings.Contains(out, "root: .") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+}
+
+// Intervals of NuGet: they counted for --fail-on, and must still do.
+func TestNuGetIntervalsAreChecked(t *testing.T) {
+	db := t.TempDir()
+	p := vulns.ArchivePath(db, "NuGet")
+	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, archiveOf(t, map[string]string{"GHSA-5crp-9r3c-p9vr.json": `{"id":"GHSA-5crp-9r3c-p9vr","modified":"2026-11-20T00:00:00Z","aliases":["CVE-2024-21907"],"severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"}],"affected":[{"package":{"name":"Newtonsoft.Json","ecosystem":"NuGet"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"13.0.1"}]}]}]}`}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for v, want := range map[string]int{"12.0.1": ExitFindings, "[12.0.1]": ExitFindings, "[12.0.1,13.0.0)": ExitFindings, "12.0.*": ExitFindings, "[13.0.1,)": ExitOK} {
+		project := t.TempDir()
+		if err := os.WriteFile(filepath.Join(project, "app.csproj"), []byte(`<Project><ItemGroup><PackageReference Include="Newtonsoft.Json" Version="`+v+`" /></ItemGroup></Project>`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if code, out, _ := runT(t, testEnv(), "scan", "--quiet", "--project", project, "--db", db, "--fail-on", "high"); code != want {
+			t.Errorf("%s: exit %d\n%s", v, code, out)
+		}
+	}
+}
+
+func archiveOf(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	for name, data := range files {
+		f, err := w.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Write([]byte(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
 }

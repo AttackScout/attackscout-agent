@@ -125,11 +125,12 @@ func (o OSRelease) InstallCertificates() string {
 // versions are not the ones the security tracker of the distribution follows.
 // Debian has packages whose version looks like them: 5.5.0+debpgdg-1, and
 // 3+0~20260321+0b77e1b-1.
-var reThirdParty = regexp.MustCompile(`(^|[^a-z])pgdg|nodesource|\+0~20\d{6}[^-]*$|\+maria~|ppa|~bpo|~(debian|ubuntu)\.\d|~(focal|jammy|noble|resolute|bullseye|bookworm|trixie|forky)$|\+(deb\.sury\.org|ubuntu\d\d\.\d\d\.\d\+deb)`)
+var reThirdParty = regexp.MustCompile(`(^|[^a-z])pgdg|nodesource|[+-]dmo|\+0~20\d{6}[^-]*$|\+maria~|ppa|~bpo|~(debian|ubuntu)\.\d|~(focal|jammy|noble|resolute|bullseye|bookworm|trixie|forky)(-\d|$)|\+(deb\.sury\.org|ubuntu\d\d\.\d\d\.\d\+deb)`)
 
-// reUbuntuRevision ends the version of the compilers that Ubuntu brings to an
-// older release: cargo 1.75.0+dfsg0ubuntu1~bpo0-0ubuntu0.22.04.1.
-var reUbuntuRevision = regexp.MustCompile(`~bpo\d+-\d+ubuntu\d[0-9.]*$`)
+// reUbuntuRevision ends the versions that Ubuntu gives. The compilers that it
+// brings to an older release look like a backport: cargo
+// 1.75.0+dfsg0ubuntu1~bpo0-0ubuntu0.22.04.1.
+var reUbuntuRevision = regexp.MustCompile(`-\d+ubuntu\d[0-9.]*$`)
 
 var reUbuntuMaintainer = regexp.MustCompile(`ubuntu\.com|canonical\.com|debian\.(org|net)|lists\.launchpad\.net`)
 
@@ -156,6 +157,13 @@ func foreign(eco string, meta any) bool {
 func unsure(eco string, meta any) bool {
 	m, ok := meta.(*dpkgmeta.Metadata)
 	return ok && eco == "Debian" && !strings.Contains(strings.ToLower(m.Maintainer), "debian")
+}
+
+func maintainer(meta any) string {
+	if m, ok := meta.(*dpkgmeta.Metadata); ok {
+		return m.Maintainer
+	}
+	return ""
 }
 
 // trackedAs returns the package name and version that the security data of

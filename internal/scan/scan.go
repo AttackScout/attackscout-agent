@@ -172,6 +172,10 @@ type Options struct {
 	EPSS func(wanted map[string]bool) (vulns.EPSS, bool)
 	// SysRoot is where the system package databases are read ("/").
 	SysRoot string
+	// Repository: Root is a checkout of source code, not a site that is served.
+	Repository bool
+	// Databases is the directory of the CVE databases, left out of the checks.
+	Databases string
 	// Progress, when set, is told each step (see inventory.Options.Progress;
 	// scan adds "web-config", "cve" and "checks").
 	Progress func(step string, n, total int, detail string)
@@ -293,11 +297,14 @@ func Run(ctx context.Context, o Options) Report {
 			add(id, nil, NotChecked, u.Message(), 1)
 		}
 	} else {
-		site("sensitive-files", func(l *disk.Log) []Finding { return CheckSensitive(o.Root, l) })
+		site("sensitive-files", func(l *disk.Log) []Finding { return checkSensitive(o.Root, o.Repository, o.Databases, l) })
 		site("phpinfo", func(l *disk.Log) []Finding { return CheckPHPInfo(o.Root, l) })
-		if o.GOOS == "windows" {
+		switch {
+		case o.GOOS == "windows":
 			add("permissions", nil, NotApplicable, i18n.M("note.perms.windows"), 0)
-		} else {
+		case o.Repository:
+			add("permissions", nil, NotApplicable, i18n.M("note.perms.repository"), 0)
+		default:
 			site("permissions", func(l *disk.Log) []Finding { return CheckPerms(o.Root, l) })
 		}
 		log := &disk.Log{}

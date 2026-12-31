@@ -1,6 +1,10 @@
 package scan
 
 import (
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/attackscout/attackscout-agent/internal/disk"
@@ -39,6 +43,31 @@ var (
 )
 
 var backupSuffixes = []string{".sql", ".sql.gz", ".sql.zip", ".dump", ".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".7z", ".rar", ".bak", ".old", ".orig", ".save", ".swp", "~"}
+
+// PublicDirs are the names that the frameworks give to the web root inside of
+// the project: public (Laravel, Symfony, Rails), web (Drupal, Yii), pub
+// (Magento), webroot (CakePHP)...
+var PublicDirs = map[string]bool{"public": true, "web": true, "pub": true, "webroot": true, "docroot": true, "wwwroot": true, "dist": true, "build": true}
+
+// hostDirs are the names that the hosting providers give to it.
+var hostDirs = map[string]bool{"www": true, "htdocs": true, "public_html": true, "html": true}
+
+// served tells whether a directory of a project, or one above it, is made to
+// be served by a web server.
+func served(rel string) bool {
+	return slices.ContainsFunc(strings.Split(strings.ToLower(rel), "/"), func(d string) bool { return PublicDirs[d] || hostDirs[d] })
+}
+
+// servedRoot tells whether the directory given is the web root of a repository
+// (path: public), and not a repository with such a name: the directory of Git is above.
+func servedRoot(root string) bool {
+	root = filepath.Clean(root)
+	if !served(filepath.Base(root)) {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(filepath.Dir(root), ".git"))
+	return err == nil
+}
 
 // classify returns the rule matching a file or directory name, if any.
 // atRoot tells whether the entry sits directly in the web root.
@@ -88,10 +117,19 @@ func classify(name string, dir, atRoot bool) *sensitiveRule {
 // only: the content of a file is never opened. log receives the directories not
 // read, and the links that lead out of the root: the server follows them.
 func CheckSensitive(root string, log *disk.Log) []Finding {
+	return checkSensitive(root, false, "", log)
+}
+
+// checkSensitive: in a checkout of source code (repository), the directory of
+// Git is where it must be, unless a web server would serve it. skip is left out.
+func checkSensitive(root string, repository bool, skip string, log *disk.Log) []Finding {
 	var out []Finding
-	walk := disk.Walker{Root: root, MaxDepth: maxDepth, MaxFiles: maxFiles, Log: log}
+	repository = repository && !servedRoot(root)
+	walk := disk.Walker{Root: root, MaxDepth: maxDepth, MaxFiles: maxFiles, Skip: skip, Log: log}
 	_ = walk.Do(func(e disk.Entry) bool {
-		if r := classify(e.Name, e.Dir, e.Depth == 0); r != nil {
+		if r := classify(e.Name, e.Dir, e.Depth == 0); r == &ruleVCS && repository && !served(path.Dir(e.Rel)) {
+			return false
+		} else if r := classify(e.Name, e.Dir, e.Depth == 0); r != nil {
 			out = append(out, Finding{ID: r.id, Severity: r.severity, Path: e.Path,
 				Title: i18n.M("sensitive.found", i18n.M(r.what), e.Rel),
 				Fix:   i18n.M(r.fix)})

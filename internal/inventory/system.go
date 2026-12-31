@@ -133,7 +133,7 @@ func SystemPackages(sysroot string, log *disk.Log) (out []Component, complete bo
 			source, sourceVersion := builtFrom(name, version, p.Metadata)
 			isForeign, isUnsure, personal := foreign(eco, p.Metadata), unsure(eco, p.Metadata), false
 			if db.path == dpkgStatus && (eco == "Debian" || eco == "Ubuntu") {
-				isForeign, isUnsure, personal = lists.origin(eco, release, p.Name, p.Version, isForeign, isUnsure)
+				isForeign, isUnsure, personal = lists.origin(eco, release, p.Name, p.Version, maintainer(p.Metadata), isForeign, isUnsure)
 			}
 			out = append(out, Component{Kind: KindSystemPackage, Name: p.Name, Version: p.Version, Ecosystem: eco,
 				Package: name, Source: full, Exact: true, Raw: p, Release: release, Distro: rel.Name,

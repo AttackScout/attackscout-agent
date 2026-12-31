@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -111,5 +112,52 @@ func TestNoAddressInAnyOutput(t *testing.T) {
 		if strings.Contains(line, secret) || strings.Contains(line, "corp.example/") && !strings.Contains(line, "vulns/") {
 			t.Errorf("sent to osv.dev: %.300s", line)
 		}
+	}
+}
+
+// The reports of 0.3.3 and before hold the address. "diff" printed it again, in
+// the log of the job or in the comment of the pull request.
+func TestOldReportsAreNotQuoted(t *testing.T) {
+	version := registry + "/next.tgz"
+	component := func(kind, eco, name, version string) string {
+		data, _ := json.Marshal(map[string]string{"kind": kind, "ecosystem": eco, "name": name, "version": version})
+		return string(data)
+	}
+	// as 0.3.3 wrote them, then what any file could hold
+	leaky := []string{
+		`{"id":"vulnerable-component","check":"vulnerabilities","severity":"medium","message":"Next.js ` + version + `: CVE-2026-119348 (CVSS ?) Next.js: x","path":"/srv/package-lock.json","component":` + component("framework", "npm", "Next.js", version) + `,"vulnerability":{"id":"GHSA-1111-2222-3333","aliases":["CVE-2026-119348"]}}`,
+		`{"id":"nextjs-version","check":"end-of-life","severity":"high","message":"Next.js ` + version + ` detected","fix":"Upgrade Next.js to a supported branch: https://nextjs.org/support-policy","component":` + component("framework", "npm", "Next.js", version) + `}`,
+		`{"id":"vulnerable-component","check":"vulnerabilities","severity":"critical","message":"urllib3 ` + secret + `/../x: CVE-2018-20060","component":` + component("dependency", "PyPI", "urllib3", secret+"/../x") + `,"vulnerability":{"id":"CVE-2018-20060","fixed":"1.23"}}`,
+		`{"id":"vulnerable-component","check":"vulnerabilities","severity":"high","message":"rack ` + secret + `@corp: CVE-2022-30123","component":` + component("dependency", "RubyGems", "rack", secret+"@corp") + `,"vulnerability":{"id":"CVE-2022-30123"}}`,
+		`{"id":"vulnerable-component","check":"vulnerabilities","severity":"high","message":"` + registry + `/x 1.0: CVE-2022-1","fix":"Upgrade ` + registry + `/x to 2.0 or later","component":` + component("dependency", "Packagist", registry+"/x", "1.0") + `,"vulnerability":{"id":"CVE-2022-1","fixed":"2.0"}}`,
+		`{"id":"sensitive-env","check":"sensitive-files","severity":"high","message":"see user:` + secret + `@npm.corp.example","path":"` + registry + `/x"}`,
+		`{"id":"` + registry + `","check":"` + registry + `","severity":"` + secret + `","message":"x","vulnerability":{"id":"` + registry + `","fixed":"` + version + `"}}`,
+		`{"id":"cert-expired","severity":"high","message":"x","fix":"go to ` + registry + `/fix"}`,
+	}
+	old, empty := writeReport(t, "old.json", strings.Join(leaky, ",")), writeReport(t, "empty.json", "")
+	env := testEnv()
+	for _, files := range [][]string{{old, empty}, {empty, old}, {old, old}} {
+		for _, format := range []string{"text", "json", "markdown"} {
+			for _, lang := range []string{"en", "fr"} {
+				_, out, errs := runT(t, env, "diff", files[0], files[1], "--format", format, "--lang", lang, "--unchanged")
+				if strings.Contains(out+errs, secret) || strings.Contains(out+errs, "corp") {
+					t.Errorf("%s:\n%s%s", format, out, errs)
+				}
+				if silent := files[0] == files[1] && format == "markdown"; !silent && (!strings.Contains(out, "CVE-2026-119348") || !strings.Contains(out, "Next.js") || !strings.Contains(out, "rack")) {
+					t.Errorf("%s: the findings themselves must stay\n%s", format, out)
+				}
+			}
+		}
+	}
+	for _, args := range [][]string{{"badge", "--report", old}, {"scan", "--baseline", old, "--db", t.TempDir(), "--sysroot", "", "--project", t.TempDir()}} {
+		if _, out, errs := runT(t, env, args...); strings.Contains(out+errs, secret) {
+			t.Errorf("%v\n%s%s", args, out, errs)
+		}
+	}
+	// a sound report is not rewritten: its links and its scopes stay
+	sound := writeReport(t, "sound.json", `{"id":"nextjs-eol","severity":"high","message":"Next.js 9.0.0 is end of life","fix":"Upgrade Next.js to a supported branch: https://nextjs.org/support-policy","component":`+component("framework", "npm", "Next.js", "9.0.0")+`},`+
+		`{"id":"vulnerable-component","severity":"high","message":"@angular/core 1.0.0: CVE-2025-1 (CVSS 7.1) @angular/core: x","component":`+component("dependency", "npm", "@angular/core", "1.0.0")+`,"vulnerability":{"id":"CVE-2025-1"}}`)
+	if _, out, _ := runT(t, env, "diff", empty, sound); !strings.Contains(out, "https://nextjs.org/support-policy") || !strings.Contains(out, "@angular/core 1.0.0: CVE-2025-1 (CVSS 7.1) @angular/core: x") {
+		t.Error(out)
 	}
 }

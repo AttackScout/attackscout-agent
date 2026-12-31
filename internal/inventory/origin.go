@@ -34,25 +34,25 @@ const maxList = 1 << 30
 type aptLists struct {
 	// own: the distribution, for this release.
 	own map[string][]string
-	// strange: another release of the distribution, its backports, or a
-	// Launchpad PPA. The security data of this release says nothing of them.
-	strange map[string][]string
-	// other: any other source.
+	// mirror: a copy of the distribution under another name (aptly, Artifactory).
+	// It may hold the packages of other sources too.
+	mirror map[string][]string
+	// next: another release of the distribution. The security data of this
+	// release says nothing of it.
+	next map[string][]string
+	// other: any other source, a Launchpad PPA, or the backports.
 	other map[string][]string
 }
 
 // readAptLists reads the lists for the wanted packages. What cannot be read
-// is ignored: without a proof, a package stays of unknown origin.
+// is ignored: without a proof, the version and the maintainer decide.
 func readAptLists(sfs *disk.FS, eco, codename string, wanted map[string]bool) aptLists {
-	l := aptLists{own: map[string][]string{}, strange: map[string][]string{}, other: map[string][]string{}}
-	if codename == "" {
-		return l
-	}
+	l := aptLists{own: map[string][]string{}, mirror: map[string][]string{}, next: map[string][]string{}, other: map[string][]string{}}
 	es, err := sfs.ReadDir(aptDir)
-	if err != nil {
+	if err != nil || codename == "" {
 		return l
 	}
-	kinds := map[string]map[string][]string{} // by the beginning of the file name
+	fields := map[string]map[string]string{} // of the Release files, by the beginning of the file name
 	for _, e := range es {
 		base, ok := strings.CutSuffix(e.Name(), "_InRelease")
 		if !ok {
@@ -60,47 +60,63 @@ func readAptLists(sfs *disk.FS, eco, codename string, wanted map[string]bool) ap
 				continue
 			}
 		}
-		kinds[base] = l.kind(eco, codename, releaseFields(sfs, path.Join(aptDir, e.Name())))
+		fields[base] = releaseFields(sfs, path.Join(aptDir, e.Name()))
 	}
+	offers := map[string]map[string][]string{} // by source, then by package
 	for _, e := range es {
-		name, ext := e.Name(), ""
-		if i := strings.LastIndex(name, "_Packages"); i >= 0 {
-			name, ext = name[:i], name[i+len("_Packages"):]
-		} else {
+		i := strings.LastIndex(e.Name(), "_Packages")
+		if i < 0 {
 			continue
 		}
-		into, longest := l.other, 0
-		for base, kind := range kinds {
-			if len(base) > longest && (name == base || strings.HasPrefix(name, base+"_")) {
-				into, longest = kind, len(base)
+		name, ext, source := e.Name()[:i], e.Name()[i+len("_Packages"):], ""
+		for base := range fields {
+			if len(base) > len(source) && (name == base || strings.HasPrefix(name, base+"_")) {
+				source = base
 			}
 		}
+		if offers[source] == nil {
+			offers[source] = map[string][]string{}
+		}
+		into := offers[source]
 		readPackages(sfs, path.Join(aptDir, e.Name()), ext, func(pkg, version string) {
 			if wanted[pkg] && !slices.Contains(into[pkg], version) {
 				into[pkg] = append(into[pkg], version)
 			}
 		})
 	}
+	for source, pkgs := range offers {
+		into := l.kind(eco, codename, fields[source], pkgs)
+		for pkg, versions := range pkgs {
+			into[pkg] = append(into[pkg], versions...)
+		}
+	}
 	return l
 }
 
 // kind sorts a source by what its Release file says.
-func (l aptLists) kind(eco, codename string, f map[string]string) map[string][]string {
-	origin := f["Origin"]
-	switch {
-	case strings.HasPrefix(origin, "LP-PPA-"):
-		return l.strange
-	case origin != eco && (eco != "Ubuntu" || !strings.HasPrefix(origin, "UbuntuESM")):
-		return l.other
+func (l aptLists) kind(eco, codename string, f map[string]string, pkgs map[string][]string) map[string][]string {
+	pocket, same := strings.CutPrefix(f["Codename"], codename)
+	switch pocket {
+	case "", "-security", "-updates", "-proposed-updates":
+	default:
+		same = false
 	}
-	pocket, ok := strings.CutPrefix(f["Codename"], codename)
-	if ok && !strings.HasSuffix(f["Suite"], "-backports") {
-		switch pocket {
-		case "", "-security", "-updates", "-proposed-updates":
+	backports := strings.HasSuffix(f["Suite"], "-backports") || strings.HasSuffix(f["Codename"], "-backports")
+	switch origin := f["Origin"]; {
+	case backports:
+		return l.other
+	case origin == eco || eco == "Ubuntu" && strings.HasPrefix(origin, "UbuntuESM"):
+		if same {
 			return l.own
 		}
+		if f["Label"] == "Fasttrack" {
+			return l.other // packages for a stable release, outside of it
+		}
+		return l.next
+	case same && len(pkgs["base-files"]) > 0:
+		return l.mirror // only a whole distribution has this package
 	}
-	return l.strange
+	return l.other
 }
 
 // releaseFields reads the first lines of a Release file.
@@ -195,47 +211,88 @@ func upstream(version string) string {
 	return version
 }
 
-// origin corrects, for one package of dpkg, what its version and its
-// maintainer let think. An exact line of the lists is a proof. personal tells
-// that the package is the one of the distribution, although nothing in its
-// description says so.
-func (l aptLists) origin(eco, release, name, version string, foreign, unsure bool) (isForeign, isUnsure, personal bool) {
-	here, later := marked(eco, release, version)
-	elsewhere := slices.Contains(l.other[name], version)
-	switch {
-	case slices.Contains(l.own[name], version), !elsewhere && l.outdated(eco, name, version):
-		return false, false, unsure
-	case slices.Contains(l.strange[name], version) && l.above(eco, name, version, false), later, !elsewhere && !here && len(l.own[name]) > 0 && l.above(eco, name, version, true):
-		return true, unsure, false
-	case foreign || !unsure:
-		return foreign, unsure, false
-	case here && !elsewhere:
-		return false, false, true
+// marks are the letters found in the revisions of the official packages: b
+// for a rebuild, nmu, deb12u1... Measured on every package of Debian 12 and 13,
+// and, for Ubuntu, on the ones that it keeps under the name of a maintainer of Debian. The
+// other repositories add theirs: debsuryorg, tpo, rpt, dmo, pgdg, nd...
+var marks = map[string]map[string]bool{
+	"Debian": set("b", "deb", "u", "cross", "nmu", "bzr", "brz", "dfsg", "ds", "num", "really", "libsecret", "transitional", "a", "c", "e", "f"),
+	"Ubuntu": set("ubuntu", "build"),
+}
+
+func set(words ...string) map[string]bool {
+	out := map[string]bool{}
+	for _, w := range words {
+		out[w] = true
 	}
-	return false, true, false
+	return out
+}
+
+var reLetters = regexp.MustCompile(`[A-Za-z]+`)
+
+// official tells whether the revision of a version has nothing but the marks of
+// the distribution. For a package without a revision, it is all that follows
+// the number.
+func official(eco, version string) bool {
+	if _, rest, ok := strings.Cut(version, ":"); ok {
+		version = rest
+	}
+	revision := strings.TrimLeft(version, "0123456789.")
+	if i := strings.LastIndexByte(version, '-'); i >= 0 {
+		revision = version[i+1:]
+	}
+	return !slices.ContainsFunc(reLetters.FindAllString(revision, -1), func(w string) bool { return !marks[eco][w] })
+}
+
+// origin decides for one package of dpkg. unsure: its maintainer has no address
+// of Debian. An address of Debian proves little: many other
+// repositories keep the one of Debian. foreign is what the version and the
+// maintainer say. personal tells that the package is the one of the
+// distribution, although its maintainer does not say so.
+func (l aptLists) origin(eco, release, name, version, maintainer string, foreign, unsure bool) (isForeign, isUnsure, personal bool) {
+	here, later := marked(eco, release, version)
+	offered := append(slices.Clone(l.own[name]), l.mirror[name]...)
+	lists := len(l.own)+len(l.mirror) > 0 // the ones of the distribution are there
+	switch {
+	case slices.Contains(l.own[name], version), !foreign && official(eco, version) && slices.Contains(l.mirror[name], version):
+		return false, false, unsure
+	case slices.Contains(l.other[name], version), lists && len(offered) == 0 && len(l.other[name]) > 0:
+		return true, unsure, false // another source offers it, and the distribution does not
+	case !foreign && outdated(eco, version, offered):
+		return false, false, unsure
+	case later, lists && slices.Contains(l.next[name], version) && above(eco, version, offered, false), len(offered) > 0 && above(eco, version, offered, true):
+		return true, unsure, false
+	case foreign:
+		return true, unsure, false
+	case unsure:
+		return false, !here || !official(eco, version), here && official(eco, version)
+	case strings.Contains(strings.ToLower(maintainer), "debian") && !official(eco, version):
+		return true, false, false
+	}
+	return false, false, false
 }
 
 // above tells whether the version is above all the ones that the distribution
 // offers for this release (with another upstream version, when asked): a
 // package of the next release. One left by the previous release, after an
 // upgrade, is below: the data of this release tells what it misses.
-func (l aptLists) above(eco, name, version string, upstreams bool) bool {
+func above(eco, version string, offered []string, upstreams bool) bool {
 	v, err := semantic.Parse(version, eco)
-	return err == nil && len(l.own) > 0 && !slices.ContainsFunc(l.own[name], func(offered string) bool {
-		n, err := v.CompareStr(offered)
-		return err != nil || n <= 0 || upstreams && upstream(version) == upstream(offered)
+	return err == nil && !slices.ContainsFunc(offered, func(o string) bool {
+		n, err := v.CompareStr(o)
+		return err != nil || n <= 0 || upstreams && upstream(version) == upstream(o)
 	})
 }
 
 // outdated tells whether the version is an older one of the package offered by
 // the distribution: a stable release keeps the upstream version.
-func (l aptLists) outdated(eco, name, version string) bool {
+func outdated(eco, version string, offered []string) bool {
 	v, err := semantic.Parse(version, eco)
 	if err != nil || !rePlain.MatchString(version) {
 		return false
 	}
-	return slices.ContainsFunc(l.own[name], func(offered string) bool {
-		n, err := v.CompareStr(offered)
-		return err == nil && n < 0 && upstream(version) == upstream(offered)
+	return slices.ContainsFunc(offered, func(o string) bool {
+		n, err := v.CompareStr(o)
+		return err == nil && n < 0 && upstream(version) == upstream(o)
 	})
 }

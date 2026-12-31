@@ -18,6 +18,7 @@ const maxShape = 200
 
 var (
 	reLooseVersion = regexp.MustCompile(`^(\d{1,4}:)?[0-9A-Za-z][0-9A-Za-z.+_~^-]*$`)
+	reEpochPyPI    = regexp.MustCompile(`^\d{1,4}!`)
 	reNumbered     = regexp.MustCompile(`^[vV]?\d`)
 	reBranch       = regexp.MustCompile(`^dev-[0-9A-Za-z._-]+$|^[0-9A-Za-z._-]+-dev$`)
 )
@@ -25,16 +26,38 @@ var (
 // ValidVersion tells whether v has the shape of a version of this ecosystem
 // ("" for the software that has none).
 func ValidVersion(eco, v string) bool {
+	if eco == EcoPyPI {
+		v = reEpochPyPI.ReplaceAllString(v, "") // 1!2.0
+		return ValidVersion("", v) && reNumbered.MatchString(v)
+	}
 	if len(v) > maxShape || !reLooseVersion.MatchString(v) {
 		return false
 	}
 	switch eco {
-	case EcoNPM, EcoPyPI, EcoRubyGems, EcoGo, EcoNuGet:
+	case EcoNPM, EcoRubyGems, EcoGo, EcoNuGet:
 		return reNumbered.MatchString(v)
 	case EcoPackagist:
 		return reNumbered.MatchString(v) || reBranch.MatchString(v)
 	}
 	return true
+}
+
+// reNuGetRange is an interval of NuGet: [1.0], [1.0,2.0), (,2.0].
+var reNuGetRange = regexp.MustCompile(`^[\[(]\s*([^,\s\])]*)\s*(,[^\])]*)?[\])]$`)
+
+// smallestNuGet returns the smallest version that a reference of a .csproj
+// accepts, as for the other constraints: 12.0.1 for [12.0.1,13.0.0), 12.0.0 for 12.0.*.
+// It is empty when there is none.
+func smallestNuGet(v string) string {
+	v = strings.TrimSpace(v)
+	if m := reNuGetRange.FindStringSubmatch(v); m != nil {
+		v = m[1]
+	}
+	v = strings.TrimSuffix(v, "-*")
+	if v == "*" {
+		return ""
+	}
+	return strings.ReplaceAll(v, ".*", ".0")
 }
 
 // names is the shape of the names of each ecosystem. A slash is allowed where
@@ -61,6 +84,21 @@ func ValidName(eco, name string) bool {
 	return len(name) <= maxShape && re.MatchString(name)
 }
 
+// HasAddress tells whether a text holds the address of a server, an account on
+// it, or the reference of a repository.
+func HasAddress(s string) bool { return reAddress.MatchString(s) }
+
+var reAddress = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://|(^|[\s"'(=])//[^/\s]|[^\s:/@]+:[^\s/@]+@[^\s]|\bgit@[^\s]|\b(github|gitlab|bitbucket|file|link|portal|workspace|git\+[a-z]+):[^\s]`)
+
+// ValidComponent tells whether the name of a component of this kind may be
+// written in a report.
+func ValidComponent(kind, eco, name string) bool {
+	if kind == KindDependency || kind == KindSystemPackage {
+		return ValidName(eco, name)
+	}
+	return !HasAddress(name) // the title of a module or of a theme is free text
+}
+
 // shaped leaves out what is not a version or a name. A package without a
 // version stays in the list, "not checked"; one without a name is counted in
 // log, with its file.
@@ -70,11 +108,7 @@ func shaped(comps []Component, log *disk.Log) []Component {
 		if c.Version != "" && !ValidVersion(c.Ecosystem, c.Version) {
 			c.Version, c.Raw, c.Exact = "", nil, false
 		}
-		badName := strings.Contains(c.Name, "://")
-		if c.Kind == KindDependency || c.Kind == KindSystemPackage {
-			badName = !ValidName(c.Ecosystem, c.Name)
-		}
-		if badName || c.Ecosystem != "" && !ValidName(c.Ecosystem, c.Package) {
+		if !ValidComponent(c.Kind, c.Ecosystem, c.Name) || c.Ecosystem != "" && !ValidName(c.Ecosystem, c.Package) {
 			log.Add(disk.Unread{Path: c.Source, Code: disk.Hidden, Ecosystem: c.Ecosystem})
 			continue
 		}

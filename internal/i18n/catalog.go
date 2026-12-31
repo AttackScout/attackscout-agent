@@ -50,6 +50,8 @@ var catalog = map[string][2]string{
 	"unread.unsupported": {"format not read by this tool", "format que cet outil ne lit pas"},
 	"note.eol.date":      {"End-of-life table embedded in the binary, dated %s", "Table de fin de vie embarquée dans le binaire, datée du %s"},
 	"note.no-root":       {"No web root given or found (use --root)", "Aucune racine web donnée ni trouvée (utilisez --root)"},
+	"note.perms.repository": {"Not applicable to a checkout: Git does not keep the permissions, they come from the machine that made it",
+		"Sans objet pour une copie de dépôt : Git ne garde pas les droits, ils viennent de la machine qui l'a faite"},
 	"note.perms.windows": {
 		"Not applicable on Windows: Unix permission bits do not exist there and ACLs are not read",
 		"Non applicable sous Windows : les droits Unix n'y existent pas et les ACL ne sont pas lues",

@@ -131,6 +131,9 @@ Scan flags:
   --no-audit-link  hide the link to the free external audit (text and markdown)
   --sysroot DIR    where to read the dpkg, rpm and apk databases (default: /);
                    "" with --root or --project: leave this machine out (CI)
+  --repository     DIR is a checkout of source code (CI), not a site that is served:
+                   leave this machine out, accept its .git, do not check the permissions
+                   (default DIR: the current directory)
   --lang LANG      en (default) or fr
   --online         query api.osv.dev (sends package names, versions and ecosystems only;
                    "affected" also sends the CVE identifier)
@@ -275,6 +278,7 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	sysroot := fs.String("sysroot", e.sysroot, "")
 	failOn := fs.String("fail-on", "none", "")
 	lang := fs.String("lang", "en", "")
+	repository := fs.Bool("repository", false, "")
 	online := fs.Bool("online", false, "")
 	db := fs.String("db", "", "")
 	quiet := fs.Bool("quiet", false, "")
@@ -329,7 +333,18 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 		}
 	}
 	start := e.now()
-	if withoutMachine(fs, *root, projects) {
+	if *repository {
+		switch {
+		case *root == "" && len(projects) == 0:
+			*root, projects = ".", multi{"."}
+		case *root == "":
+			*root = projects[0]
+		}
+		if !given(fs, "sysroot") {
+			*sysroot = ""
+		}
+	}
+	if *repository && *sysroot == "" || withoutMachine(fs, *root, projects) {
 		e = e.projectsOnly()
 	}
 	if *nginx == "" {
@@ -348,7 +363,11 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	if *online {
 		m = onlineMatcher()
 	}
-	o := scan.Options{Root: *root, Projects: dirs, OtherSites: others, Nginx: *nginx, Apache: *apache, Certs: certs,
+	databases := *db // left out of the checks, also when it must not be read
+	if databases == "" {
+		databases = dbDir
+	}
+	o := scan.Options{Repository: *repository, Databases: databases, Root: *root, Projects: dirs, OtherSites: others, Nginx: *nginx, Apache: *apache, Certs: certs,
 		Now: e.now(), Exec: e.exec, PHPHintDirs: e.phpDirs, Matcher: m, GOOS: e.goos,
 		EOL: eol.Load(dbDir), KEV: vulns.LoadKEV(dbDir), SysRoot: *sysroot,
 		EPSS: func(w map[string]bool) (vulns.EPSS, bool) { return vulns.LoadEPSS(dbDir, w) }}
@@ -412,11 +431,14 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 // the directories to look at. On a CI runner, PHP, Node.js, nginx and Apache
 // are the ones of the runner, not of the project.
 func withoutMachine(fs *flag.FlagSet, root string, projects []string) bool {
-	excluded := false
-	fs.Visit(func(f *flag.Flag) {
-		excluded = excluded || f.Name == "sysroot" && f.Value.String() == ""
-	})
-	return excluded && (root != "" || len(projects) > 0)
+	return given(fs, "sysroot") && fs.Lookup("sysroot").Value.String() == "" && (root != "" || len(projects) > 0)
+}
+
+// given tells whether the user wrote this flag.
+func given(fs *flag.FlagSet, name string) bool {
+	found := false
+	fs.Visit(func(f *flag.Flag) { found = found || f.Name == name })
+	return found
 }
 
 // projectsOnly runs no command and looks at no configuration that the user did
@@ -639,11 +661,6 @@ func noSite(dir string) bool {
 	return err == nil && !slices.ContainsFunc(es, func(e os.DirEntry) bool { return !notSites[e.Name()] })
 }
 
-// publicDirs are the names that the frameworks give to the web root inside of
-// the project: public (Laravel, Symfony, Rails), web (Drupal, Yii), pub
-// (Magento), webroot (CakePHP)... The packages are listed one level above.
-var publicDirs = map[string]bool{"public": true, "web": true, "pub": true, "webroot": true, "docroot": true, "wwwroot": true, "dist": true, "build": true}
-
 // projectMarkers tell that a directory is the one of a project.
 var projectMarkers = []string{"composer.json", "composer.lock", "package.json", "Gemfile", "requirements.txt", "pyproject.toml", "go.mod", "pom.xml"}
 
@@ -653,7 +670,7 @@ func withProjects(root string, dirs []string) []string {
 	for _, d := range append([]string{root}, dirs...) {
 		d = filepath.Clean(d)
 		up := filepath.Dir(d)
-		if !publicDirs[strings.ToLower(filepath.Base(d))] || slices.ContainsFunc(out, func(o string) bool { return filepath.Clean(o) == up }) {
+		if !scan.PublicDirs[strings.ToLower(filepath.Base(d))] || slices.ContainsFunc(out, func(o string) bool { return filepath.Clean(o) == up }) {
 			continue
 		}
 		if slices.ContainsFunc(projectMarkers, func(m string) bool {
