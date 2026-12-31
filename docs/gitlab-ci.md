@@ -46,7 +46,7 @@ attackscout-agent:
     - curl -fsSLO https://github.com/AttackScout/attackscout-agent/releases/download/v0.3.4/attackscout-agent_0.3.4_linux_amd64.tar.gz
     - tar -xzf attackscout-agent_0.3.4_linux_amd64.tar.gz
     - ./attackscout-agent db update --ecosystems npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven
-    - ./attackscout-agent scan --sysroot "" --root . --project . --fail-on high --no-audit-link
+    - ./attackscout-agent scan --repository --fail-on high --no-audit-link
 ```
 
 What is scanned: [how deep the CVE scan goes](cve-scanning-depth.md).

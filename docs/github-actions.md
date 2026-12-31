@@ -59,8 +59,8 @@ The SARIF report is uploaded even when the threshold fails the job, so the alert
           curl -fsSLO https://github.com/AttackScout/attackscout-agent/releases/download/v0.3.4/attackscout-agent_0.3.4_linux_amd64.tar.gz
           tar -xzf attackscout-agent_0.3.4_linux_amd64.tar.gz
           ./attackscout-agent db update --ecosystems npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven
-          ./attackscout-agent scan --sysroot "" --root . --project . --format sarif --output results.sarif || true
-          ./attackscout-agent scan --sysroot "" --root . --project . --fail-on high
+          ./attackscout-agent scan --repository --format sarif --output results.sarif || true
+          ./attackscout-agent scan --repository --fail-on high
       - uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:

@@ -13,22 +13,24 @@ Every release has its own section: the release workflow refuses a tag without on
 
 **In short:**
 
-- **A private address in a lockfile could leave with the version of a package**, access token included. Fixed; see Security below if you use a private registry with a token in its address.
+- **A private address in a lockfile could leave with the version of a package**, access token included. Fixed; see Security below if you use a private registry with a token in its address. **Write again the reports that you keep for `--baseline` and `diff`.**
 - Debian: `affected` no longer says "concerned" for a package that Debian says is not affected, because its maintainer has a private address (XZ, freetype, Wireshark, Thunderbird, Git...).
-- A CI runner is no longer judged with your project, and a CI job stops when the vulnerability data cannot be downloaded.
+- A healthy repository passes in CI: neither the runner nor its own `.git` counts any more. And a job stops when the vulnerability data cannot be downloaded.
 - The headers of the Linux kernel no longer count as a kernel, and a distribution without security fixes is now a finding.
 
 After the upgrade, run `attackscout-agent db update`: the index of the databases changes, and the first scan would otherwise make it again.
 
 ### Security
 
-- **The address of a private registry could be shown, or sent, as the version of a package.** Some lockfiles hold an address in the place of a version: a `package-lock.json` of npm 6 or older (`lockfileVersion` 1) does it for a package installed from the address of a tarball. When that address holds an access token, the token was in it. The other formats that the tool reads could do the same with a file written that way (`requirements.txt`, `poetry.lock`, `composer.lock`, `Gemfile.lock`, `pom.xml`, `packages.config`, `.csproj`).
-  - Every version up to 0.3.3 wrote it in its reports (text, JSON, SARIF, Markdown): look at the logs of your CI jobs, the pull request comments and the reports that you keep.
+- **The address of a private registry could be shown, or sent, as the version of a package.** Some lockfiles hold an address in the place of a version: a `package-lock.json` of npm 6 or older (`lockfileVersion` 1) does it for a package installed from the address of a tarball. When that address holds an access token, the token was in it. The other formats that the tool reads could do the same with a file written that way (`package-lock.json` of npm 7 and later, `pnpm-lock.yaml`, `requirements.txt`, `poetry.lock`, `composer.lock`, `Gemfile.lock`, `pom.xml`, `packages.config`, `.csproj`), and so could the `package.json` of Next.js or React in `node_modules`.
+  - Every version up to 0.3.3 wrote it in its reports (text, JSON, SARIF, Markdown): look at the logs of your CI jobs, the job summaries, the pull request comments, the code scanning alerts and the reports that you keep.
+  - `diff` wrote it again from an old JSON report. 0.3.4 applies the same rules to every report that it reads. The old files still hold it: delete them, and write your reference reports again with 0.3.4 (`scan --format json`).
   - From 0.2.0 to 0.3.3, with `--online` only, the address was sent to api.osv.dev as the version of the package.
-  - From 0.2.6 to 0.3.3, with the anonymous sharing turned on only, the address without its `/` and `@` was in the summary sent to attackscout.com. The service that receives them was not turned on: it answered 404 before reading the summary, and recorded nothing.
+  - From 0.2.6 to 0.3.3, with the anonymous sharing turned on only, the address without its `/` and `@` was in the summary sent to attackscout.com. The service that receives them was not turned on: it answered 404 before reading the summary, and recorded nothing. The request still went through Cloudflare, which carries the traffic of the site.
   - What to do: search `://` in your lockfiles. If the address of a package holds a token, and one of the cases above is yours, replace that token.
-  - Now, a version or a name that has not the shape of one is left out, whole, never cleaned. The package stays in the report as "not checked". The messages of the parsers no longer quote the line that they do not understand.
-- **A package pinned from another release could be "not affected", wrongly.** On Debian 12, a package taken from Debian testing was compared with the data of Debian 12. When the lists of apt or the version show where it comes from, it is now "from another source, not checked", and `affected` answers "unknown". The same goes for a package of a Launchpad PPA whose maintainer has an Ubuntu address.
+  - Now, a version or a name that has not the shape of one is left out, whole, never cleaned. The package stays in the report as "not checked", with its reason. The messages of the parsers no longer quote the line that they do not understand.
+- **A package pinned from another release could be "not affected", wrongly.** On Debian 12, a package taken from Debian testing was compared with the data of Debian 12. When the lists of apt or the version show where it comes from, it is now "from another source, not checked", and `affected` answers "unknown".
+- **A package of another repository could be "not affected", wrongly, when its maintainer is the one of Debian.** PHP, Apache and BIND from packages.sury.org (`8.4.1-1+debsuryorg12.1+1`), Tor from deb.torproject.org, LLVM from apt.llvm.org, NeuroDebian, the packages that Raspberry Pi rebuilds, and the Launchpad PPAs passed for packages of Debian or Ubuntu, and were compared with their data. They are now "from another source, not checked": the lists of apt decide first, then the version, which must have nothing but the marks of the distribution. Without the lists of apt (`/var/lib/apt/lists` emptied, as in many container images), a package of another repository that has kept a version of Debian to the letter cannot be told apart.
 - The files of the release and the container image are signed by the identity of this repository, without a long-lived key. `gh attestation verify` checks them (see [docs/install.md](docs/install.md#verify-what-you-download)).
 
 ### Fixed
@@ -39,15 +41,19 @@ After the upgrade, run `attackscout-agent db update`: the index of the databases
 - `linux-libc-dev`, `linux-headers-*`, `kernel-headers` and `kernel-devel` brought all the CVEs of the kernel: 1,021 more on Debian 12, in containers that have no kernel. They are now in one line of their own, not in the counts, and the whole list stays in the JSON report. `affected` no longer answers "affected" because of them.
 - A distribution that no longer gets security fixes was only mentioned under the CVE check. It is now a finding, `system-eol` (`high`), and `system-eol-soon` (`medium`) in its last 90 days: Debian, Ubuntu, Alpine, Red Hat, AlmaLinux and Rocky Linux.
 - CI: with `--sysroot ""`, the PHP, Node.js, nginx and Apache of the runner were still judged as if they were yours. An empty project failed on a runner with PHP 8.1. With `--root` or `--project`, only what you name is now read.
+- CI: a checkout was taken for a site that is served, and its `.git` directory made every job fail (`sensitive-vcs`, `high`). The new option `--repository` says that the directory is a checkout: `.git` only counts in a directory made to be served (`public`, `web`, `htdocs`...), the permissions are not checked (Git does not keep them, and a GitLab job gets all its files writable by everybody), and the machine is left out. The integrations and the pre-commit hook use it. On a server, nothing changes: a `.git` in the web root stays `high`.
+- GitLab: the template failed on every project. The databases that the job keeps there were reported as a backup in the web root: the directory of the databases is now left out of the checks. Run as root, the job also refused these databases, because GitLab makes every file writable by everybody, and checked no CVE: the template now closes them.
 - CI (GitHub Actions, GitLab, Azure DevOps): when the vulnerability data could not be downloaded, the job went on, found nothing and passed. It now tries twice, then stops and names what is missing. End-of-life dates and EPSS scores stay optional.
 - The report said "Network: nothing was sent" after it had sent the anonymous summary to which you had agreed. It now says what was sent, how much and where, or that the server did not take it, in the text and JSON reports.
 - Anonymous summary: the names of Maven packages lost their ":" (`org.apache.logging.log4j:log4j-core`).
+- NuGet: a reference with an interval or a `*` in a `.csproj` (`[12.0.1]`, `[12.0.1,13.0.0)`, `12.0.*`) is compared with the smallest version that it accepts, like the other constraints.
+- pip: a package taken from an address or a directory (`flask @ https://...`, `-e ../lib`) is announced for that reason, and no longer as "indirect dependencies".
 - The cron example of the documentation failed with "not found" after an installation by script.
 
 ### Changed
 
 - **Your refusal wins:** after `attackscout-agent share off`, or a no to the question, `ATTACKSCOUT_SHARE=1` no longer turns the sharing on. The tool says that the variable is ignored; `attackscout-agent share on` changes the choice. `--share on` still applies to one run.
-- **Scripts:** `scan --fail-on high` now fails on a system without security fixes (Debian 11, Alpine 3.20...).
+- **Scripts:** `scan --fail-on high` now fails on a system without security fixes (Debian 11, Alpine 3.20...), and `--fail-on medium` in the 90 days before that date. For example, a server on Alpine 3.22 will fail at `medium` from 31 January 2027.
 - **The anonymous sharing is off in this version:** nothing is asked and nothing is sent, whatever you answered or set, because the address that receives the summaries is not in service. The release workflow refuses to publish the contrary.
 - For the version that will turn it on: the question is complete (what is sent, the system, the duration and the random number of the month included, why, how to stop) and cites https://attackscout.com/privacy#agent. It is asked again to those who had said yes to the shorter one of 0.2.6 to 0.3.3; a no stays a no. Only the words that it proposes mean yes.
 - The anonymous summary only holds names of packages, versions and identifiers that have the shape expected; a version with an unusual word (`2.1.0-customer.3`) is left out with its package.

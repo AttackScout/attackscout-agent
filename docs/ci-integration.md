@@ -3,7 +3,7 @@
 `--fail-on` turns the report into a gate. The command exits with code `1` when at least one finding is at the given severity or above, and `0` otherwise.
 
 ```sh
-attackscout-agent scan --root . --project . --fail-on high
+attackscout-agent scan --repository --fail-on high
 ```
 
 Severities, from lowest: `info`, `low`, `medium`, `high`, `critical`. The default is `none`: the command never fails because of findings.
@@ -60,7 +60,8 @@ Cron looks for programs in `/usr/bin` and `/bin` only: give the whole path. The 
 
 ## Notes
 
-- On a CI runner, add `--sysroot ""` with `--root` or `--project`: the runner is then left out, its system packages, and since 0.3.4 its PHP, Node.js, .NET, Terraform, nginx and Apache too. What you name (`--nginx`, `--apache`, `--cert`) is still read. The ready-made integrations do it.
+- In CI, use `--repository`: a checkout has a `.git` directory and the permissions of the runner, which a site that is served must not have. Files that hold secrets (`.env`, private keys, Terraform state), dumps and archives are still reported.
+- `--repository`, or `--sysroot ""` with `--root` or `--project`, leaves the runner out: its system packages, and since 0.3.4 its PHP, Node.js, .NET, Terraform, nginx and Apache too. What you name (`--nginx`, `--apache`, `--cert`) is still read. The ready-made integrations do it.
 - The ready-made integrations stop, with a message, when the vulnerability data cannot be downloaded after two tries: without it, a scan finds nothing and looks like good news. In your own scripts, check the exit code of `db update`.
 - A CI runner sees the checked-out project, not your production server. In CI it is most useful for lockfiles and Terraform files (`--project`); the file and configuration checks need the real web root and configuration, so run those on the server.
 - `attackscout-agent db update` is the only step that needs the network. Keep the database directory (`--db DIR`) between runs to avoid downloading it each time. See [network and offline use](offline-and-network.md).

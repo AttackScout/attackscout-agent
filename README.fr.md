@@ -35,7 +35,7 @@ Sans droits d'administrateur, le script installe dans `~/.local/bin` et dit s'il
 >
 > **Tout le monde, jusqu'à la 0.3.2 :** `affected` pouvait répondre « non concerné », et `scan` « ok », pour quelque chose que l'outil n'avait pas regardé : un fichier impossible à lire, un WordPress téléchargé sur wordpress.org, un projet Laravel au-dessus de son dossier `public`, des fichiers `.jar`... Depuis la 0.3.3, il le lit, ou dit « inconnu » ou « partiel » et nomme l'endroit. Reposez la question pour les CVE qui comptent pour vous.
 
-> **Tout le monde, jusqu'à la 0.3.3 :** quand un fichier de verrouillage contient l'adresse d'un registre privé à la place d'une version, avec un jeton dedans, cette adresse était écrite dans les rapports, et envoyée avec `--online`. Mettez à jour, et [voyez si cela vous concerne](CHANGELOG.md#034---2026-12-31) (en anglais).
+> **Tout le monde, jusqu'à la 0.3.3 :** quand un fichier de verrouillage contient l'adresse d'un registre privé à la place d'une version, avec un jeton dedans, cette adresse était écrite dans les rapports, et envoyée avec `--online`. Mettez à jour, refaites vos rapports de référence (`--baseline`, `diff`), et [voyez si cela vous concerne](CHANGELOG.md#034---2026-12-31) (en anglais).
 
 ## Sommaire
 
@@ -250,6 +250,7 @@ Il lit les **fichiers** de certificats sur le disque. Il n'ouvre aucune connexio
 | `--explain` | Sous chaque constat : ce qui pèche en mots simples, le risque, la première action et qui prévenir, et un guide. Toujours présent en JSON (`explain`) |
 | `--baseline FILE` | N'affiche que les constats absents de `FILE`, un rapport `--format json` précédent. `--fail-on` ne porte alors que sur les nouveaux constats |
 | `--min-epss P` | Masque les CVE dont le score EPSS est sous `P` (0 à 1, par exemple `0.1`). Les CVE exploitées activement restent affichées |
+| `--repository` | Le dossier est une copie de code source, pas un site servi (CI, pre-commit) : son `.git` est normal, ses droits ne sont pas contrôlés, et cette machine est laissée de côté. Dossier par défaut : le dossier courant |
 | `--share on\|off` | Partage anonyme pour cette exécution (voir [statistiques anonymes](#statistiques-anonymes-seulement-avec-votre-accord)) |
 | `--share-preview` | Affiche sur stderr le résumé anonyme exact qui serait partagé ; n'envoie rien |
 | `--quiet`, `--verbose` | Progression sur stderr : seulement les erreurs, ou chaque fichier lu |
@@ -288,7 +289,7 @@ jobs:
 | GitHub Actions | `uses: AttackScout/attackscout-agent@v0.3.4`, alertes dans l'onglet Sécurité | [GitHub Actions](docs/github-actions.md) |
 | GitLab CI | `include:` de `ci/gitlab/attackscout-agent.gitlab-ci.yml`, artefacts SARIF et JSON | [GitLab CI](docs/gitlab-ci.md) |
 | Azure DevOps | modèle `ci/azure-devops/attackscout-agent.yml` ou tâche `AttackScoutAgent@0` | [Azure DevOps](docs/azure-devops.md) |
-| Autre | `attackscout-agent scan --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
+| Autre | `attackscout-agent scan --repository --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
 
 Sur un serveur, la même commande fonctionne depuis cron ou un script de déploiement ; dans cron, donnez [le chemin complet du programme](docs/ci-integration.md#cron-on-a-server).
 

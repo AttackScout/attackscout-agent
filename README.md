@@ -35,7 +35,7 @@ Without administrator rights, the script installs in `~/.local/bin` and says whe
 >
 > **Everyone, up to 0.3.2:** `affected` could say "not affected", and `scan` could say "pass", for something that the tool had not looked at: a file that it could not read, WordPress downloaded from wordpress.org, a Laravel project above its `public` directory, `.jar` files... Since 0.3.3 it reads it, or says "unknown" or "partial" and names the place. Ask again about the CVEs that matter to you.
 
-> **Everyone, up to 0.3.3:** when a lockfile holds the address of a private registry in the place of a version, with a token in it, that address was written in the reports, and sent with `--online`. Upgrade, and [see whether it concerns you](CHANGELOG.md#034---2026-12-31).
+> **Everyone, up to 0.3.3:** when a lockfile holds the address of a private registry in the place of a version, with a token in it, that address was written in the reports, and sent with `--online`. Upgrade, write your reference reports (`--baseline`, `diff`) again, and [see whether it concerns you](CHANGELOG.md#034---2026-12-31).
 
 ## Contents
 
@@ -253,6 +253,7 @@ It reads certificate **files** on disk. It does not open a connection to your si
 | `--explain` | Under each finding: what is wrong in plain words, the risk, the first step and who to tell, and a guide. Always present in JSON (`explain`) |
 | `--baseline FILE` | Show only the findings absent from `FILE`, a previous `--format json` report. `--fail-on` then applies to new findings only |
 | `--min-epss P` | Hide CVEs whose EPSS score is below `P` (0 to 1, for example `0.1`). CVEs exploited in the wild are always shown |
+| `--repository` | The directory is a checkout of source code, not a site that is served (CI, pre-commit): its `.git` is normal, its permissions are not checked, and this machine is left out. Default directory: the current one |
 | `--share on\|off` | Anonymous sharing for this run (see [anonymous statistics](#anonymous-statistics-only-with-your-consent)) |
 | `--share-preview` | Print on stderr the exact anonymous summary that would be shared; send nothing |
 | `--quiet`, `--verbose` | Progress on stderr: nothing but errors, or every file read |
@@ -290,7 +291,7 @@ jobs:
 | GitHub Actions | `uses: AttackScout/attackscout-agent@v0.3.4`, alerts in the Security tab | [GitHub Actions](docs/github-actions.md) |
 | GitLab CI | `include:` `ci/gitlab/attackscout-agent.gitlab-ci.yml`, SARIF and JSON artifacts | [GitLab CI](docs/gitlab-ci.md) |
 | Azure DevOps | `ci/azure-devops/attackscout-agent.yml` template or the `AttackScoutAgent@0` task | [Azure DevOps](docs/azure-devops.md) |
-| Anything else | `attackscout-agent scan --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
+| Anything else | `attackscout-agent scan --repository --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
 
 On a server, the same command works from cron or a deployment hook; in cron, give [the whole path of the program](docs/ci-integration.md#cron-on-a-server).
 
@@ -306,7 +307,7 @@ docker run --rm -v "$PWD:/src:ro" attackscout/agent
 docker run --rm -v /var/www/html:/src:ro attackscout/agent scan --root /src --project /src --explain
 
 # SARIF report for GitHub code scanning, failing the build on high findings
-docker run --rm -v "$PWD:/src" attackscout/agent scan --root /src --project /src --format sarif --fail-on high > attackscout.sarif
+docker run --rm -v "$PWD:/src" attackscout/agent scan --repository --root /src --project /src --format sarif --fail-on high > attackscout.sarif
 
 # keep the CVE databases between runs
 docker run --rm -v attackscout-db:/home/scanner/.cache attackscout/agent db update --db /home/scanner/.cache/attackscout-agent
