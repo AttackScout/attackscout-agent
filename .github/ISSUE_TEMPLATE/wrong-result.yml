@@ -23,7 +23,7 @@ body:
     attributes:
       label: Version of the tool
       description: Output of "attackscout-agent version", and how it was installed.
-      placeholder: attackscout-agent 0.3.3, .deb package
+      placeholder: attackscout-agent 0.3.4, .deb package
     validations:
       required: true
   - type: input

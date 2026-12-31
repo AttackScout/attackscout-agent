@@ -7,6 +7,8 @@ name: Docker image
 #     (an access token with read/write rights). The user name is the variable
 #     DOCKERHUB_USERNAME, "attackscout" by default. Without the secret the Docker
 #     Hub step is skipped, the job does not fail.
+# The image is signed by the identity of this repository, without a key:
+#   gh attestation verify oci://ghcr.io/attackscout/attackscout-agent:0.3.4 --repo AttackScout/attackscout-agent
 # Can also be run by hand ("Run workflow"): it then builds and tests only.
 on:
   push:
@@ -16,6 +18,8 @@ on:
 permissions:
   contents: read
   packages: write
+  id-token: write # the certificate that signs the image
+  attestations: write
 
 jobs:
   image:
@@ -26,6 +30,9 @@ jobs:
       PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') }}
     steps:
       - uses: actions/checkout@v4
+      - name: Refuse a release that offers the sharing before the site is ready
+        if: env.PUBLISH == 'true'
+        run: sh scripts/check-sharing.sh
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - name: Image names
@@ -84,6 +91,7 @@ jobs:
           docker run --rm attackscout-agent:test version
           docker run --rm -v "$PWD/testdata:/src:ro" attackscout-agent:test scan --root /src --project /src --format json > /dev/null
       - name: Build and push
+        id: push
         if: env.PUBLISH == 'true'
         uses: docker/build-push-action@v6
         with:
@@ -95,3 +103,11 @@ jobs:
           build-args: VERSION=${{ steps.version.outputs.value }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Sign the image
+        if: env.PUBLISH == 'true'
+        uses: actions/attest@v4
+        with:
+          subject-name: ghcr.io/attackscout/attackscout-agent
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false

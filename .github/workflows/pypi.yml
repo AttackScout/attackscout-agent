@@ -2,7 +2,8 @@ name: PyPI
 
 # Builds one wheel per platform (the Go binary inside, see scripts/build_wheels.py)
 # when a version tag is pushed, and publishes them to PyPI by "trusted
-# publishing" (OIDC): no token, no secret.
+# publishing" (OIDC): no token, no secret. The same identity signs the wheels
+# (attestations of PyPI, on by default in the publishing action).
 #
 # It only works once the PyPI project exists and trusts this workflow: on
 # pypi.org, create the project "attackscout" (or add a "pending publisher"),
@@ -28,6 +29,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Refuse a release that offers the sharing before the site is ready
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: sh scripts/check-sharing.sh
       - run: python -m pip install build twine
       - name: Version
         id: version

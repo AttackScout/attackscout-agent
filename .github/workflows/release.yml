@@ -2,7 +2,14 @@ name: Release
 
 # Runs goreleaser when a version tag is pushed. The GitHub release is created
 # as a draft (see .goreleaser.yaml): nothing is visible before a maintainer
-# publishes it. The container image is built by docker.yml. Secrets: HOMEBREW_TAP_GITHUB_TOKEN, SCOOP_BUCKET_GITHUB_TOKEN,
+# publishes it. The container image is built by docker.yml.
+#
+# The files are then signed (job "attest"): GitHub gives the job a certificate
+# that lives a few minutes and names this repository, this workflow and this
+# tag. There is no key to keep, to lose or to renew. To verify a file:
+#   gh attestation verify FILE --repo AttackScout/attackscout-agent
+#
+# Secrets: HOMEBREW_TAP_GITHUB_TOKEN, SCOOP_BUCKET_GITHUB_TOKEN,
 # and optionally AUR_KEY and WINGET_GITHUB_TOKEN.
 on:
   push:
@@ -23,6 +30,8 @@ jobs:
           go-version-file: .go-version
       - name: Refuse a release without its CHANGELOG.md section
         run: sh scripts/check-changelog.sh "${GITHUB_REF_NAME}"
+      - name: Refuse a release that offers the sharing before the site is ready
+        run: sh scripts/check-sharing.sh
       - uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser
@@ -34,3 +43,34 @@ jobs:
           SCOOP_BUCKET_GITHUB_TOKEN: ${{ secrets.SCOOP_BUCKET_GITHUB_TOKEN }}
           AUR_KEY: ${{ secrets.AUR_KEY }}
           WINGET_GITHUB_TOKEN: ${{ secrets.WINGET_GITHUB_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checksums
+          path: dist/checksums.txt
+          if-no-files-found: error
+
+  attest:
+    # In its own job: the build and its tools never hold the right to sign.
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # adds the attestation to the draft release
+      id-token: write # the certificate of this run
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: checksums
+      - name: Sign every file of checksums.txt
+        id: attest
+        uses: actions/attest@v4
+        with:
+          subject-checksums: checksums.txt
+      - name: Add the attestation to the release, to verify without GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          cp "${BUNDLE}" "attackscout-agent_${VERSION#v}.sigstore.json"
+          gh release upload "${VERSION}" "attackscout-agent_${VERSION#v}.sigstore.json" --repo "${GITHUB_REPOSITORY}" --clobber
