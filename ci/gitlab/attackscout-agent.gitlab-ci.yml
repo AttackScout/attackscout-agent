@@ -13,8 +13,9 @@
 # your tier reads SARIF) and a JSON report, and prints the text report in
 # the job log. The scan itself never uses the network; only the
 # "db update" step downloads the OSV, CISA KEV and endoflife.date data.
-# --sysroot "": the system packages of the job image are not the ones of your
-# project, so they are not scanned.
+# --repository --sysroot "": your project is a checkout, not a site that is served,
+# and the software of the job image is not yours. The databases that the job
+# keeps in .attackscout-db are left out of the checks.
 
 variables:
   ATTACKSCOUT_VERSION: "0.3.4"
@@ -34,14 +35,19 @@ attackscout-agent:
     paths:
       - .attackscout-db/
   script:
+    # GitLab makes every file writable by everybody (umask 0000): root would refuse to
+    # read databases that anybody can change, and check no CVE
+    - umask 022
+    - if [ -d .attackscout-db ]; then chmod -R go-w .attackscout-db; fi
     - |
       if [ "${ATTACKSCOUT_DB_UPDATE}" = "true" ]; then
         # not the database of the image's own distribution: its packages are not scanned
         eco="${ATTACKSCOUT_ECOSYSTEMS:-npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven}"
+        log=$(mktemp)
         for try in 1 2; do
-          attackscout-agent db update --db .attackscout-db --ecosystems "${eco}" > attackscout-db.log 2>&1 || true
-          cat attackscout-db.log
-          absent=$(echo "${eco},CISA KEV" | tr ',' '\n' | while read -r s; do grep -qE "^${s}: (ok|[0-9]+ records of)" attackscout-db.log || echo "${s};"; done)
+          attackscout-agent db update --db .attackscout-db --ecosystems "${eco}" > "${log}" 2>&1 || true
+          cat "${log}"
+          absent=$(echo "${eco},CISA KEV" | tr ',' '\n' | while read -r s; do grep -qE "^${s}: (ok|[0-9]+ records of)" "${log}" || echo "${s};"; done)
           if [ -z "${absent}" ]; then break; fi
         done
         if [ -n "${absent}" ]; then
@@ -49,9 +55,9 @@ attackscout-agent:
           exit 1
         fi
       fi
-    - attackscout-agent scan --sysroot "" --db .attackscout-db --root "${ATTACKSCOUT_PATH}" --project "${ATTACKSCOUT_PATH}" --format sarif --output gl-attackscout-agent.sarif ${ATTACKSCOUT_ARGS} || true
-    - attackscout-agent scan --sysroot "" --db .attackscout-db --root "${ATTACKSCOUT_PATH}" --project "${ATTACKSCOUT_PATH}" --format json --output attackscout-agent.json ${ATTACKSCOUT_ARGS} || true
-    - attackscout-agent scan --sysroot "" --db .attackscout-db --root "${ATTACKSCOUT_PATH}" --project "${ATTACKSCOUT_PATH}" --fail-on "${ATTACKSCOUT_FAIL_ON}" --no-audit-link ${ATTACKSCOUT_ARGS}
+    - attackscout-agent scan --repository --sysroot "" --db .attackscout-db --root "${ATTACKSCOUT_PATH}" --project "${ATTACKSCOUT_PATH}" --format sarif --output gl-attackscout-agent.sarif ${ATTACKSCOUT_ARGS} || true
+    - attackscout-agent scan --repository --sysroot "" --db .attackscout-db --root "${ATTACKSCOUT_PATH}" --project "${ATTACKSCOUT_PATH}" --format json --output attackscout-agent.json ${ATTACKSCOUT_ARGS} || true
+    - attackscout-agent scan --repository --sysroot "" --db .attackscout-db --root "${ATTACKSCOUT_PATH}" --project "${ATTACKSCOUT_PATH}" --fail-on "${ATTACKSCOUT_FAIL_ON}" --no-audit-link ${ATTACKSCOUT_ARGS}
   artifacts:
     when: always
     paths:

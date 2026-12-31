@@ -81,9 +81,9 @@ steps:
       set -uo pipefail
       out="$(Build.ArtifactStagingDirectory)/CodeAnalysisLogs"
       mkdir -p "$out"
-      # --sysroot "": the packages of the build agent are not the ones of the project
-      attackscout-agent scan --sysroot "" --root "${{ parameters.path }}" --project "${{ parameters.path }}" --format sarif --output "$out/attackscout-agent.sarif" ${{ parameters.args }} || true
-      attackscout-agent scan --sysroot "" --root "${{ parameters.path }}" --project "${{ parameters.path }}" --fail-on "${{ parameters.failOn }}" --no-audit-link ${{ parameters.args }}
+      # a checkout, not a site that is served; the software of the build agent is not the one of the project
+      attackscout-agent scan --repository --sysroot "" --root "${{ parameters.path }}" --project "${{ parameters.path }}" --format sarif --output "$out/attackscout-agent.sarif" ${{ parameters.args }} || true
+      attackscout-agent scan --repository --sysroot "" --root "${{ parameters.path }}" --project "${{ parameters.path }}" --fail-on "${{ parameters.failOn }}" --no-audit-link ${{ parameters.args }}
     displayName: Scan with attackscout-agent
 
   - task: PublishBuildArtifacts@1

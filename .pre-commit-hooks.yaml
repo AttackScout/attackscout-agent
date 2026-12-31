@@ -4,7 +4,7 @@
 - id: attackscout-agent
   name: attackscout-agent scan
   description: Read-only security check of the repository (CVE, end of life, exposed files, configuration).
-  entry: attackscout-agent scan --root . --project . --no-audit-link --fail-on high
+  entry: attackscout-agent scan --repository --no-audit-link --fail-on high
   language: golang
   pass_filenames: false
   always_run: true

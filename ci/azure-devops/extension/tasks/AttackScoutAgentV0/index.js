@@ -85,6 +85,12 @@ function missing(lines, eco) {
     .filter((s) => !lines.some((l) => l.startsWith(s + ": ok") || l.startsWith(s + ": ") && / records of \d+ cannot be read/.test(l)));
 }
 
+// repository: since 0.3.4, the tool can be told that this is a checkout.
+function repository(bin) {
+  const r = spawnSync(bin, ["help"], { encoding: "utf8" });
+  return (r.stdout || "").includes("--repository") ? ["--repository"] : [];
+}
+
 function split(s) {
   return (s.match(/(?:[^\s"]+|"[^"]*")+/g) || []).map((a) => a.replace(/^"|"$/g, ""));
 }
@@ -114,7 +120,7 @@ async function main() {
   fs.mkdirSync(sarifDir, { recursive: true });
   const sarif = path.join(sarifDir, "attackscout-agent.sarif");
   // an empty --sysroot: the packages of the build agent are not the ones of the project
-  const common = ["--sysroot", "", "--root", target, "--project", target, ...extra];
+  const common = [...repository(bin), "--sysroot", "", "--root", target, "--project", target, ...extra];
   run(bin, ["scan", ...common, "--format", "sarif", "--output", sarif]);
   console.log(`##vso[artifact.upload containerfolder=CodeAnalysisLogs;artifactname=CodeAnalysisLogs]${sarif}`);
   const code = run(bin, ["scan", ...common, "--fail-on", failOn, "--no-audit-link"]);

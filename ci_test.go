@@ -47,7 +47,7 @@ func TestCIIntegrations(t *testing.T) {
 			t.Errorf("%s goes on without the vulnerability data", p)
 		}
 		for _, line := range strings.Split(read(p), "\n") {
-			if strings.Contains(line, "attackscout-agent scan ") && !strings.Contains(line, `scan --sysroot "" `) {
+			if strings.Contains(line, "attackscout-agent scan ") && !strings.Contains(line, `scan --repository --sysroot "" `) && !strings.Contains(line, `scan ${repository} --sysroot "" `) {
 				t.Errorf("%s scans the packages of the CI machine: %s", p, strings.TrimSpace(line))
 			}
 			if strings.Contains(line, "attackscout-agent db update") && !strings.Contains(line, "--ecosystems") {
@@ -55,7 +55,7 @@ func TestCIIntegrations(t *testing.T) {
 			}
 		}
 	}
-	if s := read("ci/azure-devops/extension/tasks/AttackScoutAgentV0/index.js"); !strings.Contains(s, `["--sysroot", "", "--root"`) {
+	if s := read("ci/azure-devops/extension/tasks/AttackScoutAgentV0/index.js"); !strings.Contains(s, `[...repository(bin), "--sysroot", "", "--root"`) {
 		t.Error("the Azure DevOps task scans the packages of the CI machine")
 	}
 	for _, line := range strings.Split(read("action.yml"), "\n") {

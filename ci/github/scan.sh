@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Scans the repository, not the runner: --sysroot "" leaves out the packages of
 # the machine and, with agent 0.3.4 or later, its PHP, Node.js, nginx and Apache.
+# --repository, new in 0.3.4, says that this is a checkout: its .git is normal, and
+# the permissions of its files are the ones of the runner.
 #   AS_PATH, AS_ARGS, AS_FAIL_ON, AS_SARIF   the inputs of the action
 set -uo pipefail
 
@@ -9,10 +11,18 @@ if [ ! -d "${AS_PATH}" ]; then
   exit 1
 fi
 
+repository=""
+case "$(attackscout-agent help 2> /dev/null)" in
+*--repository*) repository="--repository" ;;
+*)
+  echo "::warning title=Old version of attackscout-agent::before 0.3.4, the agent takes this checkout for a site that is served: it reports its .git directory, and the software of the runner. Remove the input 'version', or set it to 0.3.4 or later."
+  ;;
+esac
+
 scan() {
   # AS_ARGS is a list of arguments. It comes last: --sysroot / brings the machine back.
   # shellcheck disable=SC2086
-  attackscout-agent scan --sysroot "" --root "${AS_PATH}" --project "${AS_PATH}" "$@" ${AS_ARGS}
+  attackscout-agent scan ${repository} --sysroot "" --root "${AS_PATH}" --project "${AS_PATH}" "$@" ${AS_ARGS}
 }
 
 scan --format sarif --output "${AS_SARIF}" --fail-on "${AS_FAIL_ON}"
