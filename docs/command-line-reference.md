@@ -28,7 +28,7 @@ attackscout-agent help               print the usage
 | `--output FILE` | Write the report to a file instead of the standard output |
 | `--fail-on SEV` | Exit 1 when a finding is at least `critical`, `high`, `medium`, `low` or `info`. Default `none` |
 | `--no-audit-link` | Hide the closing link to the free external audit (text output only; JSON and SARIF never contain it) |
-| `--sysroot DIR` | Where the dpkg, rpm and apk databases and `etc/os-release` are read. Default `/` (none on Windows). `--sysroot ""` skips the system packages (CI runner, container image) |
+| `--sysroot DIR` | Where the dpkg, rpm and apk databases and `etc/os-release` are read. Default `/` (none on Windows). `--sysroot ""` skips the system packages (CI runner, container image); with `--root` or `--project`, it also leaves out the PHP, Node.js, .NET, Terraform, nginx and Apache of the machine, unless you name their directories |
 | `--lang LANG` | `en` (default) or `fr` |
 | `--online` | Query api.osv.dev (sends package names, versions and ecosystems only; `affected` also sends the CVE identifier) |
 | `--db DIR` | Database directory (OSV archives, CISA KEV, EPSS, endoflife.date). Default: user cache directory + `attackscout-agent`. For root without `HOME` (a systemd service) or with the `HOME` of another account: `/var/cache/attackscout-agent` (`/Library/Caches/attackscout-agent` on macOS). It is never in `/tmp`; without `HOME`, another account must name one. Root refuses a database that another account can change |
@@ -47,7 +47,7 @@ attackscout-agent help               print the usage
 | `--db DIR` | Database directory |
 | `--ecosystems LIST` | Comma-separated OSV ecosystems. Default `npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven` plus the ecosystem of the system read in `/etc/os-release` (Debian, Ubuntu, Alpine, Red Hat, Rocky Linux, AlmaLinux, SUSE) |
 
-`db update` also downloads the CISA KEV list, the FIRST EPSS scores (all CVEs, about 2 MB compressed) and the endoflife.date data of each product; each source is reported on its own line.
+`db update` also downloads the CISA KEV list, the FIRST EPSS scores (all CVEs, about 2 MB compressed) and the endoflife.date data of each product; each source is reported on its own line. Before the download, it writes on stderr the room that the data takes (1.4 GB on Ubuntu, 450 MB on Debian, 360 MB on Alpine, AlmaLinux and Rocky Linux).
 
 ## affected
 
@@ -75,6 +75,7 @@ Everything else is "unknown", exit code `3`, with the reasons and where to look 
 | `other_kernel` | The flaw is in the Linux kernel, and the one that runs is none of the installed packages: kernel of the host, or server not restarted after an update |
 | `unknown_kernel` | The flaw is in the Linux kernel, and nothing says which one runs (another `--sysroot` than `/`) |
 | `not_comparable` | A package concerned comes from another source, from another module stream, or was installed without a package (WordPress downloaded from wordpress.org, PHP in the official Docker images) |
+| `other_name` | The record names a package with a close name (`dhcpcd`), and the distribution says nothing of the one that is installed (`dhcpcd5`) |
 | `advisories_only` | `--online` only: osv.dev cannot be asked which advisory of Red Hat, AlmaLinux or Rocky Linux names a CVE. Use the local database |
 | `lookup_failed` | The data could not be read |
 | `incomplete_list` | The CVE concerns a package of this language, and a file of the projects does not list them all (`packages` names the file): `pom.xml`, `.csproj` or `requirements.txt` without the indirect dependencies, `package.json` (and the like), `node_modules`, `vendor` or a Python environment without a lockfile, `.jar` files, published .NET programs, format not read |

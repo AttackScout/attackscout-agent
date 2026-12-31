@@ -31,9 +31,11 @@ Without administrator rights, the script installs in `~/.local/bin` and says whe
 - **Explained for everyone.** `--explain` adds, under each finding, what is wrong in plain words, the business risk, the first step and a guide: for the developer and for the manager who just became responsible for security.
 - **Prioritised.** CVEs exploited in the wild (CISA KEV) first, then by [EPSS](https://www.first.org/epss/) probability of exploitation and CVSS score. `affected CVE-...` answers "is this server hit by today's CVE?" in one command; `--baseline` shows only what is new since the last scan, and `diff` compares two reports (new, fixed, unchanged), with a Markdown output ready for a pull request comment.
 
-> **Ubuntu users of 0.3.1 and earlier:** these versions said "no known CVE" for every Ubuntu package, which was false. Upgrade to 0.3.3, run `attackscout-agent db update` and scan again ([changelog](CHANGELOG.md)).
+> **Ubuntu users of 0.3.1 and earlier:** these versions said "no known CVE" for every Ubuntu package, which was false. Upgrade to 0.3.4, run `attackscout-agent db update` and scan again ([changelog](CHANGELOG.md)).
 >
-> **Everyone, up to 0.3.2:** `affected` could say "not affected", and `scan` could say "pass", for something that the tool had not looked at: a file that it could not read, WordPress downloaded from wordpress.org, a Laravel project above its `public` directory, `.jar` files... 0.3.3 reads it, or says "unknown" or "partial" and names the place. Ask again about the CVEs that matter to you.
+> **Everyone, up to 0.3.2:** `affected` could say "not affected", and `scan` could say "pass", for something that the tool had not looked at: a file that it could not read, WordPress downloaded from wordpress.org, a Laravel project above its `public` directory, `.jar` files... Since 0.3.3 it reads it, or says "unknown" or "partial" and names the place. Ask again about the CVEs that matter to you.
+
+> **Everyone, up to 0.3.3:** when a lockfile holds the address of a private registry in the place of a version, with a token in it, that address was written in the reports, and sent with `--online`. Upgrade, and [see whether it concerns you](CHANGELOG.md#034---2026-12-31).
 
 ## Contents
 
@@ -70,16 +72,26 @@ Packages:
 |---|---|
 | Homebrew (macOS, Linux) | `brew install --cask attackscout/tap/attackscout-agent` |
 | Scoop (Windows) | `scoop bucket add attackscout https://github.com/AttackScout/scoop-bucket` then `scoop install attackscout-agent` |
-| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.3.3_amd64.deb` (from the release) |
-| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.3.3-1.x86_64.rpm` (from the release) |
-| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.3_x86_64.apk` (from the release) |
+| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.3.4_amd64.deb` (from the release) |
+| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.3.4-1.x86_64.rpm` (from the release) |
+| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.4_x86_64.apk` (from the release) |
 | PyPI (pip, pipx, uv) | `pipx install attackscout` or `pip install attackscout` (wheel per platform, the Go binary inside; since 0.3.1) |
 | Go 1.26.12+ | `go install github.com/attackscout/attackscout-agent@latest` |
-| Docker | `docker run --rm -v "$PWD:/src:ro" attackscout/agent` (Docker Hub), or `ghcr.io/attackscout/attackscout-agent:0.3.3` (GHCR) |
+| Docker | `docker run --rm -v "$PWD:/src:ro" attackscout/agent` (Docker Hub), or `ghcr.io/attackscout/attackscout-agent:0.3.4` (GHCR) |
 | winget (Windows) | Coming soon: the package is not yet accepted in `microsoft/winget-pkgs`. Use the script or Scoop meanwhile. |
-| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.3.3`, hook `attackscout-agent` |
+| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.3.4`, hook `attackscout-agent` |
 
 Prebuilt archives for Linux, macOS and Windows (amd64 and arm64) and `checksums.txt` are attached to each [GitHub release](https://github.com/AttackScout/attackscout-agent/releases). Check the install with `attackscout-agent version`. Details, manual install and checksum verification: [install](docs/install.md).
+
+**Room on the disk.** The scan needs only the binary. The vulnerability data that `db update` downloads takes, on 31 December 2026: **1.4 GB on Ubuntu**, 450 MB on Debian, 360 MB on Alpine, AlmaLinux and Rocky Linux, 350 MB for the languages alone (`--ecosystems npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven`). `db update` says the size before it downloads anything. An update downloads only what has changed, and keeps the old file until the new one is complete: have 1 GB more free on Ubuntu.
+
+**Signed files.** From 0.3.4 on, every file of a release is signed by the identity of this repository on GitHub, without a key that could be stolen. To verify one with the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify attackscout-agent_0.3.4_linux_amd64.tar.gz --repo AttackScout/attackscout-agent
+```
+
+Details, container image and offline check: [verify what you download](docs/install.md#verify-what-you-download).
 
 ## Quick start and example output
 
@@ -125,7 +137,7 @@ attackscout-agent badge --report now.json
 The real output below comes from running the tool on the fake WordPress site and the nginx configuration in `testdata/` of this repository, on a Windows machine (hence the "not applicable" line for permissions; on Linux they are checked). It is shortened: the list of findings is cut where marked.
 
 ```text
-AttackScout agent 0.3.3 - local scan, read only
+AttackScout agent 0.3.4 - local scan, read only
 Network: nothing was sent
 root: wordpress
 nginx: nginx
@@ -268,19 +280,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AttackScout/attackscout-agent@v0.3.3
+      - uses: AttackScout/attackscout-agent@v0.3.4
         with:
           fail-on: high
 ```
 
 | Platform | How | Guide |
 |---|---|---|
-| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.3.3`, alerts in the Security tab | [GitHub Actions](docs/github-actions.md) |
+| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.3.4`, alerts in the Security tab | [GitHub Actions](docs/github-actions.md) |
 | GitLab CI | `include:` `ci/gitlab/attackscout-agent.gitlab-ci.yml`, SARIF and JSON artifacts | [GitLab CI](docs/gitlab-ci.md) |
 | Azure DevOps | `ci/azure-devops/attackscout-agent.yml` template or the `AttackScoutAgent@0` task | [Azure DevOps](docs/azure-devops.md) |
 | Anything else | `attackscout-agent scan --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
 
-On a server, the same command works from cron or a deployment hook.
+On a server, the same command works from cron or a deployment hook; in cron, give [the whole path of the program](docs/ci-integration.md#cron-on-a-server).
 
 ## Docker
 
@@ -301,7 +313,7 @@ docker run --rm -v attackscout-db:/home/scanner/.cache attackscout/agent db upda
 docker run --rm -v attackscout-db:/home/scanner/.cache -v "$PWD:/src:ro" attackscout/agent scan --root /src --project /src --db /home/scanner/.cache/attackscout-agent
 
 # same image on GHCR, pinned to a version
-docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.3.3
+docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.3.4
 ```
 
 Nothing is sent by default; see [Network: what leaves the machine](#network-what-leaves-the-machine). To check a domain from the outside too (DMARC, SPF, certificate, headers), use the free audit at [attackscout.com](https://attackscout.com/en?utm_source=attackscout-agent&utm_medium=readme&utm_campaign=docker).
@@ -323,13 +335,15 @@ How this is guaranteed: `nonetwork_test.go` parses every source file and only `i
 
 ### Anonymous statistics (only with your consent)
 
-**Off unless you say yes.** The first time you run a scan in a terminal, the agent asks once: "Share your results anonymously to enrich the AttackScout database (statistics and studies)? [y/N]". Only `y` or `yes` turns sharing on; Enter or anything else means no. Your answer is saved in your user configuration directory (`attackscout-agent/share.json`) and the question is not asked again. Without a terminal (CI, cron, pipes) or with `--quiet`, no question is asked and **nothing is sent** unless you turned sharing on yourself (`attackscout-agent share on`, `--share on` or `ATTACKSCOUT_SHARE=1`).
+**Not in service: 0.3.4 asks nothing and sends nothing**, whatever you answered, saved or set before. The address does not receive the summaries yet. The rest of this section describes what a later version will do, once you have agreed.
+
+**Off unless you say yes.** The first time you run a scan in a terminal, the agent asks once, says what it would send, why, and how to stop. Only the words that the question proposes (`yes` or `y`) turn sharing on; Enter or anything else means no. Your answer is saved in your user configuration directory (`attackscout-agent/share.json`) and the question is not asked again. A yes given to the shorter question of 0.2.6 to 0.3.3 no longer counts: the question is asked again. A no stays a no. Without a terminal (CI, cron, pipes) or with `--quiet`, no question is asked and **nothing is sent** unless you turned sharing on yourself (`attackscout-agent share on`, `--share on` or `ATTACKSCOUT_SHARE=1`).
 
 - **What is sent, once per scan,** to `https://attackscout.com/api/v1/agent/partage`: agent version, operating system and architecture, command (`scan`, `affected`), duration, CVE mode, names and versions of runtimes, web servers, CMS, frameworks and Terraform, names and versions of dependencies and system packages **that have a public advisory**, finding and CVE identifiers with their severity and KEV flag, the count per severity, the day, and a random identifier renewed every calendar month.
-- **Never sent:** host name, paths, file names, domain, IP address (the server does not store it), file contents, user names, private package names, or any identifier that lasts more than a month. The server keeps daily totals only, not the summaries.
+- **Never sent:** host name, paths, file names, domain, IP address (the server does not store it), file contents, user names, private package names, or any identifier that lasts more than a month. A name or a version that has not the shape of one (the address of a private registry, a path) is left out, whole. The server keeps daily totals only, not the summaries.
 - **See it:** `attackscout-agent scan --share-preview` prints the exact summary on stderr and sends nothing.
-- **Withdraw at any time:** `attackscout-agent share off`, `--share off` for one run, `ATTACKSCOUT_SHARE=0`, or `DO_NOT_TRACK=1` (both win over everything else, including `--share on`). `attackscout-agent share status` shows the current choice. A failed send is silent and never changes the exit code.
-- **Why:** to publish open statistics (which versions and CVEs are really out there) and to learn which checks matter. The privacy notice on attackscout.com describes the processing (consent, GDPR art. 6.1.a).
+- **Withdraw at any time:** `attackscout-agent share off`, `--share off` for one run, `ATTACKSCOUT_SHARE=0`, or `DO_NOT_TRACK=1` (both win over everything else, including `--share on`). A saved no (`share off`, or your answer to the question) also wins over `ATTACKSCOUT_SHARE=1`, until you run `share on`. `attackscout-agent share status` shows the current choice. When a summary is sent, the report says so, with the address and what it held; a failed send is said too, and never changes the exit code.
+- **Why:** to publish open statistics (which versions and CVEs are really out there) and to learn which checks matter. The [privacy notice](https://attackscout.com/privacy#agent) describes the processing (consent, GDPR art. 6.1.a).
 
 `TestSharePathIsExplicit` checks that only one function can send the summary and that, without a terminal and without a choice, nothing is sent.
 
@@ -349,7 +363,7 @@ This one is MIT-licensed, free, and runs locally with no account. It checks the 
 
 ### Does it send my data anywhere?
 
-Nothing about your server unless you agree: the default scan makes no network request, and a test fails if it does. If you answer yes to the anonymous statistics question (or run `share on`), each scan sends one anonymous summary (no host name, path or domain). `db update` downloads public vulnerability data and sends nothing about your server. `--online` sends package names, versions and ecosystems to api.osv.dev, nothing else. Anonymous statistics: see [anonymous statistics](#anonymous-statistics-only-with-your-consent), withdraw with `attackscout-agent share off` or `DO_NOT_TRACK=1`.
+Nothing about your server unless you agree: the default scan makes no network request, and a test fails if it does. The anonymous statistics are not in service in 0.3.4: nothing is asked or sent. `db update` downloads public vulnerability data and sends nothing about your server. `--online` sends package names, versions and ecosystems to api.osv.dev, nothing else. Anonymous statistics: see [anonymous statistics](#anonymous-statistics-only-with-your-consent), withdraw with `attackscout-agent share off` or `DO_NOT_TRACK=1`.
 
 ### How do I check for exposed .env, .git or backup files in the web root?
 

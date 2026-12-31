@@ -20,6 +20,7 @@ attackscout-agent scan --root /var/www/site
 | nginx | `nginx -v` |
 | Apache httpd | `apache2 -v` or `httpd -v` |
 | IIS | registry key `HKLM\SOFTWARE\Microsoft\InetStp` (Windows) |
+| Debian, Ubuntu, Alpine, Red Hat Enterprise Linux, AlmaLinux, Rocky Linux | `etc/os-release`, under `--sysroot` |
 | React, Next.js | lockfiles, else `node_modules/react/package.json` and `node_modules/next/package.json` |
 
 ## Finding identifiers
@@ -30,6 +31,10 @@ attackscout-agent scan --root /var/www/site
 | `<product>-eol-soon` | medium | End of life in less than 90 days |
 | `<product>-patch-behind` | low | A newer patch release of the same branch exists (only when the version was read exactly) |
 | `<product>-version` | info | Supported version, or a version the table does not know |
+| `system-eol` | high | The release of the distribution no longer receives security fixes. The flaws found since then stay open, and the CVE check cannot list them all |
+| `system-eol-soon` | medium | The security fixes of the release stop in less than 90 days |
+
+For Debian, the date is the one of the LTS support. On Ubuntu, a server with an Ubuntu Pro subscription is followed until the end of the paid support. A release that is still followed gives no finding.
 
 Each finding carries a certainty: `high` when the exact version was read, `medium` when it was deduced from a hint.
 
