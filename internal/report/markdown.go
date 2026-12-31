@@ -110,6 +110,9 @@ func Markdown(w io.Writer, r scan.Report, version, lang string, auditLink bool) 
 	for _, m := range unfixedLines(r) {
 		fmt.Fprintf(&b, "\n%s\n", m.Render(lang))
 	}
+	if m, ok := acceptedLine(r); ok {
+		fmt.Fprintf(&b, "\n%s\n", MDText(m.Render(lang)))
+	}
 	if len(r.Gaps) > 0 {
 		fmt.Fprintf(&b, "\n**%s**\n\n", t("report.gaps"))
 		for _, g := range r.Gaps {

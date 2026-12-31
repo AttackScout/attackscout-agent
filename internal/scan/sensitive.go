@@ -9,6 +9,7 @@ import (
 
 	"github.com/attackscout/attackscout-agent/internal/disk"
 	"github.com/attackscout/attackscout-agent/internal/i18n"
+	"github.com/attackscout/attackscout-agent/internal/vulns"
 )
 
 const (
@@ -50,7 +51,7 @@ var backupSuffixes = []string{".sql", ".sql.gz", ".sql.zip", ".dump", ".zip", ".
 var PublicDirs = map[string]bool{"public": true, "web": true, "pub": true, "webroot": true, "docroot": true, "wwwroot": true, "dist": true, "build": true}
 
 // hostDirs are the names that the hosting providers give to it.
-var hostDirs = map[string]bool{"www": true, "htdocs": true, "public_html": true, "html": true}
+var hostDirs = map[string]bool{"www": true, "htdocs": true, "public_html": true, "html": true, "httpdocs": true, "httpsdocs": true}
 
 // served tells whether a directory of a project, or one above it, is made to
 // be served by a web server.
@@ -58,15 +59,41 @@ func served(rel string) bool {
 	return slices.ContainsFunc(strings.Split(strings.ToLower(rel), "/"), func(d string) bool { return PublicDirs[d] || hostDirs[d] })
 }
 
-// servedRoot tells whether the directory given is the web root of a repository
-// (path: public), and not a repository with such a name: the directory of Git is above.
-func servedRoot(root string) bool {
-	root = filepath.Clean(root)
-	if !served(filepath.Base(root)) {
-		return false
+// webRoots are the places where the web servers look for their sites.
+var webRoots = []string{"/var/www", "/srv/www", "/usr/share/nginx/html", "/usr/local/www", "/usr/local/apache2/htdocs", "/inetpub/wwwroot", "/xampp/htdocs", "/opt/lampp/htdocs"}
+
+// onlyServed are the names that nobody gives to a repository.
+var onlyServed = map[string]bool{"public_html": true, "httpdocs": true, "httpsdocs": true, "htdocs": true, "wwwroot": true, "webroot": true, "docroot": true}
+
+// ServedRoot tells whether the directory given to --root is known to be served:
+// --repository does not clear its .git then. A repository may be called www, web
+// or public: in a CI job (ci), or for the last two, the name alone proves nothing.
+func ServedRoot(root string, ci bool) bool {
+	names := []string{root}
+	if abs, err := filepath.Abs(root); err == nil {
+		names = append(names, abs)
+		if real, err := disk.Real(abs); err == nil {
+			names = append(names, real)
+		}
 	}
-	_, err := os.Stat(filepath.Join(filepath.Dir(root), ".git"))
-	return err == nil
+	for _, n := range names {
+		n = filepath.Clean(n)
+		p := strings.ToLower(filepath.ToSlash(strings.TrimPrefix(n, filepath.VolumeName(n))))
+		if slices.ContainsFunc(webRoots, func(w string) bool { return p == w || strings.HasPrefix(p, w+"/") }) {
+			return true
+		}
+		base := path.Base(p)
+		if onlyServed[base] || !ci && hostDirs[base] {
+			return true
+		}
+		if PublicDirs[base] || hostDirs[base] {
+			// path: public, in a repository whose .git is above
+			if _, err := os.Stat(filepath.Join(filepath.Dir(n), ".git")); err == nil {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // classify returns the rule matching a file or directory name, if any.
@@ -117,19 +144,32 @@ func classify(name string, dir, atRoot bool) *sensitiveRule {
 // only: the content of a file is never opened. log receives the directories not
 // read, and the links that lead out of the root: the server follows them.
 func CheckSensitive(root string, log *disk.Log) []Finding {
-	return checkSensitive(root, false, "", log)
+	out, _ := checkSensitive(root, sensitiveOptions{}, log)
+	return out
+}
+
+// sensitiveOptions: Repository, the root is a checkout of source code; Served, it
+// is made to be served all the same; Databases, the directory of --db.
+type sensitiveOptions struct {
+	Repository, Served bool
+	Databases          string
 }
 
 // checkSensitive: in a checkout of source code (repository), the directory of
-// Git is where it must be, unless a web server would serve it. skip is left out.
-func checkSensitive(root string, repository bool, skip string, log *disk.Log) []Finding {
-	var out []Finding
-	repository = repository && !servedRoot(root)
-	walk := disk.Walker{Root: root, MaxDepth: maxDepth, MaxFiles: maxFiles, Skip: skip, Log: log}
+// Git is where it must be, unless a web server would serve it. The ones that are
+// accepted are returned: the report names them. The archives of the CVE databases, one by
+// one, are the only files left out.
+func checkSensitive(root string, o sensitiveOptions, log *disk.Log) (out []Finding, accepted []string) {
+	walk := disk.Walker{Root: root, MaxDepth: maxDepth, MaxFiles: maxFiles, Log: log}
 	_ = walk.Do(func(e disk.Entry) bool {
-		if r := classify(e.Name, e.Dir, e.Depth == 0); r == &ruleVCS && repository && !served(path.Dir(e.Rel)) {
+		r := classify(e.Name, e.Dir, e.Depth == 0)
+		switch {
+		case r == &ruleVCS && o.Repository && !o.Served && !served(path.Dir(e.Rel)):
+			accepted = append(accepted, e.Rel)
 			return false
-		} else if r := classify(e.Name, e.Dir, e.Depth == 0); r != nil {
+		case r == &ruleBackup && !e.Dir && !e.Link && vulns.OwnArchive(o.Databases, e.Path):
+			return false
+		case r != nil:
 			out = append(out, Finding{ID: r.id, Severity: r.severity, Path: e.Path,
 				Title: i18n.M("sensitive.found", i18n.M(r.what), e.Rel),
 				Fix:   i18n.M(r.fix)})
@@ -137,5 +177,5 @@ func checkSensitive(root string, repository bool, skip string, log *disk.Log) []
 		}
 		return !skipDirs[e.Name]
 	})
-	return out
+	return out, accepted
 }

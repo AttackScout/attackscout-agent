@@ -41,6 +41,13 @@
       "type": "boolean",
       "description": "true only with --online"
     },
+    "accepted_vcs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Version control directories that --repository made normal, from the root."
+    },
     "anonymous_summary": {
       "$ref": "#/$defs/anonymous_summary"
     },

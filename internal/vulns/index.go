@@ -109,6 +109,31 @@ func archiveIdentity(path string) (string, error) {
 	return fmt.Sprintf("%d-%08x", st.Size(), h.Sum32()), nil
 }
 
+// OwnArchive tells whether a file is an archive that "db update" downloaded in
+// the database directory dir: it is where this tool puts it, and the index next to it was
+// made from this very file. Any other file of the directory is not ours.
+func OwnArchive(dir, file string) bool {
+	if dir == "" || filepath.Base(file) != "all.zip" {
+		return false
+	}
+	eco := filepath.Base(filepath.Dir(file))
+	ours, err := os.Stat(ArchivePath(dir, eco))
+	if err != nil {
+		return false
+	}
+	st, err := os.Stat(file)
+	if err != nil || !os.SameFile(ours, st) {
+		return false
+	}
+	var m indexMeta // of any version of this tool
+	data, err := os.ReadFile(filepath.Join(indexDir(dir, eco), "meta.json"))
+	if err != nil || json.Unmarshal(data, &m) != nil || m.Archive == "" {
+		return false
+	}
+	id, err := archiveIdentity(file)
+	return err == nil && id == m.Archive
+}
+
 // loadIndex returns the index of an archive, when it matches it.
 func loadIndex(dir, eco string) (index, bool) {
 	var x index

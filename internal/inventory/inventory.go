@@ -256,12 +256,12 @@ func watched(run Exec, log *disk.Log) Exec {
 // another directory: /srv/app/web with /srv/app. Read alone, the composer.json of
 // the modules would have no lockfile: it is one level above.
 func insideAnother(d string, dirs []string) bool {
-	real, err := filepath.EvalSymlinks(d)
+	real, err := disk.Real(d)
 	if err != nil {
 		return false
 	}
 	return slices.ContainsFunc(dirs, func(o string) bool {
-		up, err := filepath.EvalSymlinks(o)
+		up, err := disk.Real(o)
 		if err != nil {
 			return false
 		}

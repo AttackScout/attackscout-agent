@@ -104,6 +104,20 @@ func networkLines(r scan.Report) []i18n.Msg {
 	return []i18n.Msg{first, SummaryLine(*r.Summary)}
 }
 
+// acceptedLine names what --repository made normal: on a server that serves this
+// directory, it would be a leak.
+func acceptedLine(r scan.Report) (i18n.Msg, bool) {
+	names := make([]string, 0, maxListed+1)
+	for i, n := range r.Accepted {
+		if i == maxListed {
+			names = append(names, "...")
+			break
+		}
+		names = append(names, i18n.Printable(n))
+	}
+	return i18n.M("report.accepted", strings.Join(names, ", ")), len(names) > 0
+}
+
 // SummaryLine says what an anonymous summary held, and where it was sent.
 func SummaryLine(s scan.Summary) i18n.Msg {
 	if !s.Sent {
@@ -141,6 +155,9 @@ func TextWith(w io.Writer, r scan.Report, version, lang string, o TextOptions) e
 			for _, g := range r.Gaps {
 				fmt.Fprintf(&b, "      ! %s\n", GapMessage(g).Render(lang))
 			}
+		}
+		if m, ok := acceptedLine(r); ok && c.ID == "sensitive-files" {
+			fmt.Fprintf(&b, "      ! %s\n", m.Render(lang))
 		}
 	}
 
@@ -320,6 +337,7 @@ type jsonReport struct {
 	Components  string         `json:"components"` // see streamed
 	Findings    string         `json:"findings"`
 	Summary     map[string]int `json:"summary"`
+	Accepted    []string       `json:"accepted_vcs,omitempty"`
 	Unchecked   []string       `json:"cve_unchecked_ecosystems,omitempty"`
 	Gaps        []jsonGap      `json:"cve_gaps,omitempty"`
 	Unfixed     *scan.Unfixed  `json:"cve_without_update,omitempty"`
@@ -341,7 +359,7 @@ type jsonGap struct {
 func JSON(w io.Writer, r scan.Report, version, lang string) error {
 	out := jsonReport{Tool: "attackscout-agent", Version: version, Lang: lang, Generated: r.Generated.Format("2006-01-02T15:04:05Z"),
 		NetworkUsed: r.CVEMode == "online" || r.Summary != nil, Summarized: r.Summary, CVEMode: r.CVEMode, EOLDataDate: r.EOLDate,
-		Root: r.Root, Nginx: r.Nginx, Apache: r.Apache, Summary: Counts(r.Findings), Unchecked: r.Unchecked,
+		Root: r.Root, Nginx: r.Nginx, Apache: r.Apache, Summary: Counts(r.Findings), Unchecked: r.Unchecked, Accepted: r.Accepted,
 		ReadErrors: Unread(r.Missing, lang), KEVLoaded: r.KEVLoaded, Exploited: r.Exploited,
 		EPSSLoaded: r.EPSSLoaded, EPSSDate: r.EPSSDate, Hidden: r.BaselineHidden, Filtered: r.EPSSFiltered,
 		Unfixed: r.Unfixed,

@@ -14,6 +14,7 @@ type Baseline map[string]bool
 // path, the component name and the CVE. The component version is left out,
 // so that an upgrade that keeps the same CVE does not show it as new.
 func findingKey(id, path, component, vuln string) string {
+	path = strings.ReplaceAll(path, `\`, "/") // a reference written on Windows serves a CI job on Linux
 	return strings.Join([]string{id, path, component, vuln}, "\x00")
 }
 

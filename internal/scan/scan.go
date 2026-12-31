@@ -125,6 +125,9 @@ type Report struct {
 	BaselineHidden int `json:"baseline_hidden,omitempty"`
 	// EPSSFiltered: CVE findings hidden by --min-epss.
 	EPSSFiltered int `json:"epss_filtered,omitempty"`
+	// Accepted are the version control directories that --repository made
+	// normal, from the root.
+	Accepted []string `json:"accepted_vcs,omitempty"`
 	// Summary is nil when no anonymous summary was sent; Asking: the user is
 	// asked after the report.
 	Summary *Summary `json:"anonymous_summary,omitempty"`
@@ -174,7 +177,10 @@ type Options struct {
 	SysRoot string
 	// Repository: Root is a checkout of source code, not a site that is served.
 	Repository bool
-	// Databases is the directory of the CVE databases, left out of the checks.
+	// CI: the scan runs in a CI job (see ServedRoot).
+	CI bool
+	// Databases is the directory of the CVE databases: their archives are not
+	// the backups of a site (see vulns.OwnArchive).
 	Databases string
 	// Progress, when set, is told each step (see inventory.Options.Progress;
 	// scan adds "web-config", "cve" and "checks").
@@ -297,12 +303,16 @@ func Run(ctx context.Context, o Options) Report {
 			add(id, nil, NotChecked, u.Message(), 1)
 		}
 	} else {
-		site("sensitive-files", func(l *disk.Log) []Finding { return checkSensitive(o.Root, o.Repository, o.Databases, l) })
+		served := o.Repository && ServedRoot(o.Root, o.CI)
+		site("sensitive-files", func(l *disk.Log) (fs []Finding) {
+			fs, rep.Accepted = checkSensitive(o.Root, sensitiveOptions{o.Repository, served, o.Databases}, l)
+			return fs
+		})
 		site("phpinfo", func(l *disk.Log) []Finding { return CheckPHPInfo(o.Root, l) })
 		switch {
 		case o.GOOS == "windows":
 			add("permissions", nil, NotApplicable, i18n.M("note.perms.windows"), 0)
-		case o.Repository:
+		case o.Repository && !served:
 			add("permissions", nil, NotApplicable, i18n.M("note.perms.repository"), 0)
 		default:
 			site("permissions", func(l *disk.Log) []Finding { return CheckPerms(o.Root, l) })

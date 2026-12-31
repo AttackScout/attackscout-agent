@@ -218,7 +218,14 @@ func upstream(version string) string {
 var marks = map[string]map[string]bool{
 	"Debian": set("b", "deb", "u", "cross", "nmu", "bzr", "brz", "dfsg", "ds", "num", "really", "libsecret", "transitional", "a", "c", "e", "f"),
 	"Ubuntu": set("ubuntu", "build"),
+	// the packages that Ubuntu maintains: the PPAs add ~gpu, .sav0, ~lo1, ~mt1, ~ppa2...
+	ownUbuntu: set("ubuntu", "build", "cross", "nmu", "u", "deb", "exp", "r", "fakesync", "maysync", "willsync", "syncable", "fakesyncbuild", "dfsgbuild",
+		"brz", "bzr", "git", "svn", "dfsg", "ds", "really", "num", "libsecret", "transitional", "snap", "cuda", "rocm", "dmo", "debian", "pre", "beta", "full", "keepassxc",
+		"a", "b", "d", "e", "f", "g", "ca", "cb", "ed", "ss", "ti", "dab", "dabuild", "aubuntu",
+		"esm", "cvm", "gcc", "experimental", "signed", "test", "gbp", "bbuild"),
 }
+
+const ownUbuntu = "Ubuntu, its own"
 
 func set(words ...string) map[string]bool {
 	out := map[string]bool{}
@@ -266,7 +273,8 @@ func (l aptLists) origin(eco, release, name, version, maintainer string, foreign
 		return true, unsure, false
 	case unsure:
 		return false, !here || !official(eco, version), here && official(eco, version)
-	case strings.Contains(strings.ToLower(maintainer), "debian") && !official(eco, version):
+	case strings.Contains(strings.ToLower(maintainer), "debian") && !official(eco, version),
+		eco == "Ubuntu" && !official(ownUbuntu, version):
 		return true, false, false
 	}
 	return false, false, false

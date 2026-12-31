@@ -122,6 +122,7 @@ var (
 	errNotRegular = errors.New("not a regular file")
 	errNotDir     = errors.New("not a directory")
 	errTooLarge   = errors.New("file too large")
+	errLinks      = errors.New("too many links")
 )
 
 // Why turns an error into an Unread.
@@ -335,9 +336,6 @@ type Walker struct {
 	Shallow  bool
 	// MaxFiles stops the walk (0: no limit).
 	MaxFiles int
-	// Skip is a directory left out: the one of the CVE databases, which a CI job
-	// keeps inside of the project.
-	Skip string
 	// Within are the other directories read by the same scan: a link to one of
 	// them hides nothing.
 	Within []string
@@ -346,11 +344,39 @@ type Walker struct {
 	Log    *Log
 }
 
+// Real resolves the links of a path. The junctions of Windows, which need no
+// right and are the usual links of a site there, are resolved too: Go leaves them as they
+// are, and a walk that starts on one finds nothing.
+func Real(p string) (string, error) {
+	for range 40 {
+		real, err := filepath.EvalSymlinks(p)
+		if err != nil {
+			return "", err
+		}
+		st, err := os.Lstat(real)
+		if err != nil || st.IsDir() || st.Mode().IsRegular() {
+			return real, err
+		}
+		if st, err = os.Stat(real); err != nil || !st.IsDir() {
+			return real, nil
+		}
+		target, err := os.Readlink(real)
+		if err != nil {
+			return "", err // a directory that cannot be entered: never "nothing there"
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(real), target)
+		}
+		p = target
+	}
+	return "", errLinks
+}
+
 // Do calls fn for each entry. fn tells whether to enter a directory; links to
 // directories are never entered. The error is the one of the root itself.
 func (w Walker) Do(fn func(e Entry) bool) error {
 	// a root that is a link (/var/www/site -> releases/42) must be entered
-	real, err := filepath.EvalSymlinks(w.Root)
+	real, err := Real(w.Root)
 	if err == nil {
 		err = CheckDir(real)
 	}
@@ -360,14 +386,9 @@ func (w Walker) Do(fn func(e Entry) bool) error {
 	}
 	within := []string{real}
 	for _, d := range w.Within {
-		if r, err := filepath.EvalSymlinks(d); err == nil {
+		if r, err := Real(d); err == nil {
 			within = append(within, r)
 		}
-	}
-	skip := ""
-	if w.Skip != "" {
-		skip, _ = filepath.EvalSymlinks(w.Skip)
-		skip, _ = filepath.Abs(skip)
 	}
 	count := 0
 	return filepath.WalkDir(real, func(p string, d fs.DirEntry, err error) error {
@@ -379,11 +400,6 @@ func (w Walker) Do(fn func(e Entry) bool) error {
 		}
 		if p == real {
 			return nil
-		}
-		if d.IsDir() && skip != "" && d.Name() == filepath.Base(skip) {
-			if abs, err := filepath.Abs(p); err == nil && abs == skip {
-				return fs.SkipDir
-			}
 		}
 		if count++; w.MaxFiles > 0 && count > w.MaxFiles {
 			w.Log.Add(Unread{Path: w.Root, Code: Count})
@@ -415,13 +431,13 @@ func (w Walker) Do(fn func(e Entry) bool) error {
 
 // Inside tells whether a link leads to a place under root.
 func Inside(link, root string) bool {
-	real, err := filepath.EvalSymlinks(root)
+	real, err := Real(root)
 	return err == nil && inside(link, []string{real})
 }
 
 // inside tells whether a link leads to a place that is read anyway.
 func inside(link string, dirs []string) bool {
-	target, err := filepath.EvalSymlinks(link)
+	target, err := Real(link)
 	if err != nil {
 		return false
 	}

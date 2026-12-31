@@ -343,7 +343,7 @@ func TestRepository(t *testing.T) {
 	write("README.md")
 	// the databases that a GitLab job keeps in the project
 	db := filepath.Join(repo, ".attackscout-db")
-	write(".attackscout-db/osv-scalibr/npm/all.zip")
+	write(".attackscout-db/osv-scalibr/npm/other.txt")
 	scan := func(args ...string) (int, string) {
 		code, out, _ := runT(t, testEnv(), append([]string{"scan", "--quiet", "--no-audit-link", "--db", db, "--fail-on", "low"}, args...)...)
 		return code, out
@@ -351,15 +351,27 @@ func TestRepository(t *testing.T) {
 	if code, out := scan("--repository", "--root", repo, "--project", repo); code != ExitOK || !strings.Contains(out, "checkout") && !strings.Contains(out, "Windows") {
 		t.Errorf("healthy checkout: exit %d\n%s", code, out)
 	}
+	// what was accepted is said, in each format, and where
+	for format, want := range map[string]string{"text": "! Accepted because of --repository: .git, other/.git.", "markdown": "Accepted because of --repository: .git, other/.git.", "json": `"accepted_vcs": [`} {
+		if _, out := scan("--repository", "--root", repo, "--format", format); !strings.Contains(out, want) {
+			t.Errorf("%s: missing %q\n%s", format, want, out)
+		}
+		if _, out := scan("--root", repo, "--format", format); strings.Contains(out, "ccepted") {
+			t.Errorf("%s, without the option\n%s", format, out)
+		}
+	}
+	if _, out := scan("--repository", "--root", repo, "--lang", "fr"); !strings.Contains(out, "Accepté à cause de --repository : .git") {
+		t.Error(out)
+	}
 	// a server: the same directory is a leak
 	if code, out := scan("--root", repo, "--sysroot", ""); code != ExitFindings || strings.Count(out, "sensitive-vcs") != 2 || strings.Contains(out, "sensitive-backup") {
 		t.Errorf("web root: exit %d\n%s", code, out)
 	}
 	// in a checkout, one that would be served still is
-	for _, p := range []string{"public/.git/HEAD", "sites/WWW/a/.git/HEAD"} {
+	for _, p := range []string{"public/.git/HEAD", "sites/WWW/a/.git/HEAD", "httpdocs/.git/HEAD"} {
 		write(p)
 	}
-	if code, out := scan("--repository", "--root", repo); code != ExitFindings || strings.Count(out, "sensitive-vcs") != 2 {
+	if code, out := scan("--repository", "--root", repo); code != ExitFindings || strings.Count(out, "sensitive-vcs") != 3 {
 		t.Errorf("served directories: exit %d\n%s", code, out)
 	}
 	if code, out := scan("--repository", "--root", filepath.Join(repo, "public")); code != ExitFindings || !strings.Contains(out, "sensitive-vcs") {
@@ -372,6 +384,16 @@ func TestRepository(t *testing.T) {
 	}
 	if code, out := scan("--repository", "--project", named); code != ExitOK {
 		t.Errorf("repository called web: exit %d\n%s", code, out)
+	}
+	// a directory that is known to be served keeps its finding
+	for _, name := range []string{"public_html", "httpdocs", "www"} {
+		dir := filepath.Join(t.TempDir(), name)
+		if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if code, out := scan("--repository", "--root", dir); code != ExitFindings || !strings.Contains(out, "sensitive-vcs") || strings.Contains(out, "ccepted") {
+			t.Errorf("%s: exit %d\n%s", name, code, out)
+		}
 	}
 	// secrets are never normal
 	write(".env")

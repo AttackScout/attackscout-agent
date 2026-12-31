@@ -363,11 +363,11 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	if *online {
 		m = onlineMatcher()
 	}
-	databases := *db // left out of the checks, also when it must not be read
+	databases := *db // also when it must not be read: its archives are still ours
 	if databases == "" {
 		databases = dbDir
 	}
-	o := scan.Options{Repository: *repository, Databases: databases, Root: *root, Projects: dirs, OtherSites: others, Nginx: *nginx, Apache: *apache, Certs: certs,
+	o := scan.Options{Repository: *repository, CI: share.InCI(e.getenv), Databases: databases, Root: *root, Projects: dirs, OtherSites: others, Nginx: *nginx, Apache: *apache, Certs: certs,
 		Now: e.now(), Exec: e.exec, PHPHintDirs: e.phpDirs, Matcher: m, GOOS: e.goos,
 		EOL: eol.Load(dbDir), KEV: vulns.LoadKEV(dbDir), SysRoot: *sysroot,
 		EPSS: func(w map[string]bool) (vulns.EPSS, bool) { return vulns.LoadEPSS(dbDir, w) }}
