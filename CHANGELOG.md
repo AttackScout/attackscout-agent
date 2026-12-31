@@ -50,7 +50,10 @@ After the upgrade, run `attackscout-agent db update`: the index of the databases
 - Anonymous summary: the names of Maven packages lost their ":" (`org.apache.logging.log4j:log4j-core`).
 - NuGet: a reference with an interval or a `*` in a `.csproj` (`[12.0.1]`, `[12.0.1,13.0.0)`, `12.0.*`) is compared with the smallest version that it accepts, like the other constraints.
 - pip: a package taken from an address or a directory (`flask @ https://...`, `-e ../lib`) is announced for that reason, and no longer as "indirect dependencies".
-- `--baseline`: a reference written with `.` works with the full path of the checkout, one written on Windows works on Linux, and the reverse. The documentation says how to accept an example `.env` or a key of the tests.
+- **`--baseline` hides a finding only when it is sure that the reference speaks of the same directory**: the same full `--root`, or the same relative one (`.`) from the directory where the reference stands. Before, with `--root .`, a reference used from another directory could hide the `.env` of that one. In every other case nothing is hidden, and the report says why (`baseline_not_used` in JSON).
+- The report names each finding that `--baseline` hides, with its severity and its file (`baseline_hidden_findings` in JSON).
+- `--baseline`: a reference written on Windows works on Linux, and the reverse. The documentation says how to accept an example `.env` or a key of the tests.
+- Releases: Docker, PyPI, Homebrew and Scoop receive a version only once its files are signed and the release is published. The image receives its tags after its own signature.
 - The cron example of the documentation failed with "not found" after an installation by script.
 
 ### Changed

@@ -1,0 +1,62 @@
+name: Homebrew and Scoop
+
+# Runs when a maintainer publishes the draft that release.yml has built and
+# signed. Each channel checks the release first (scripts/check-release.sh): no
+# signature, no channel. The cask and the manifest are the files that goreleaser
+# wrote with the release; their checksums must be the signed ones.
+#
+# To start again after a failure: "Re-run failed jobs". A channel that has the
+# version is left as it is.
+#
+# Secrets: HOMEBREW_TAP_GITHUB_TOKEN, SCOOP_BUCKET_GITHUB_TOKEN.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  actions: read # the files written by the run of release.yml
+
+concurrency:
+  group: channels
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # one channel does not stop the other
+      matrix:
+        include:
+          - repository: homebrew-tap
+            file: attackscout-agent.rb
+            destination: Casks/attackscout-agent.rb
+            secret: HOMEBREW_TAP_GITHUB_TOKEN
+          - repository: scoop-bucket
+            file: attackscout-agent.json
+            destination: attackscout-agent.json
+            secret: SCOOP_BUCKET_GITHUB_TOKEN
+    name: ${{ matrix.repository }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: The release is published and signed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/check-release.sh "${GITHUB_REF_NAME}" signed
+      - name: Files written with this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow release.yml --event push --branch "${GITHUB_REF_NAME}" \
+            --commit "$(git rev-parse HEAD)" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          [ -n "${run}" ] || { echo "::error::no finished run of release.yml for ${GITHUB_REF_NAME}"; exit 1; }
+          gh run download "${run}" --repo "${GITHUB_REPOSITORY}" --name channels --dir channels
+      - name: Publish
+        env:
+          CHANNEL_TOKEN: ${{ secrets[matrix.secret] }}
+        run: |
+          [ -n "${CHANNEL_TOKEN}" ] || { echo "::error::the secret ${{ matrix.secret }} is missing"; exit 1; }
+          sh scripts/publish-channel.sh "https://github.com/AttackScout/${{ matrix.repository }}.git" \
+            "channels/${{ matrix.file }}" "${{ matrix.destination }}" "${GITHUB_REF_NAME}" signed/checksums.txt

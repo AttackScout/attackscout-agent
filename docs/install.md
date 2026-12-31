@@ -98,7 +98,11 @@ On macOS, a binary downloaded with a browser is blocked by Gatekeeper; the scrip
 
 ## For maintainers
 
-Releases are built by goreleaser (`.goreleaser.yaml`), run by `.github/workflows/release.yml` on each `v*` tag: archives, checksums, `.deb`, `.rpm`, `.apk` and Arch packages, the Homebrew cask in `AttackScout/homebrew-tap`, the Scoop manifest in `AttackScout/scoop-bucket` and the multi-architecture image on `ghcr.io/attackscout/attackscout-agent`. With the `AUR_KEY` secret, the `attackscout-agent-bin` package is pushed to the AUR; with `WINGET_GITHUB_TOKEN`, a pull request is opened on `microsoft/winget-pkgs` from the `AttackScout/winget-pkgs` fork. Without them, the files are only written to `dist/`.
+1. A `v*` tag builds the release: `.github/workflows/release.yml` runs goreleaser (archives, checksums, `.deb`, `.rpm`, `.apk` and Arch packages), makes a **draft**, then signs every file. The image and the wheels are built and tested. Nothing leaves.
+2. Check the draft: `sh scripts/check-release.sh vX.Y.Z --draft`. It refuses a file that is missing, changed or not signed.
+3. Publish the draft. This starts `docker.yml`, `pypi.yml` and `channels.yml` (cask in `AttackScout/homebrew-tap`, manifest in `AttackScout/scoop-bucket`); each one checks the release and its signatures again before it sends anything.
+
+After a failure, "Re-run failed jobs": what is already published is recognized and left as it is. The files for the AUR and winget are only written to `dist/`.
 
 The winget manifests of 0.2.0 are in `packaging/winget`, with their SHA-256 values (`pwsh packaging/winget/fill-checksums.ps1 -Version 0.2.0 -Checksums checksums.txt`).
 

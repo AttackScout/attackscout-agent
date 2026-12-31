@@ -1,16 +1,11 @@
 # Release configuration, run by .github/workflows/release.yml when a v* tag is
-# pushed (or by hand: "goreleaser release --clean"). Nothing is published by
-# this file alone. Publishing needs:
-#   - GITHUB_TOKEN with access to AttackScout/attackscout-agent (release);
-#     the container image is not built here: .github/workflows/docker.yml
-#     builds the Dockerfile and pushes it to Docker Hub and GHCR;
-#   - HOMEBREW_TAP_GITHUB_TOKEN for AttackScout/homebrew-tap (cask);
-#   - SCOOP_BUCKET_GITHUB_TOKEN for AttackScout/scoop-bucket (manifest);
-#   - optional: AUR_KEY (SSH key of the AUR account) for attackscout-agent-bin;
-#   - optional: WINGET_GITHUB_TOKEN for the AttackScout/winget-pkgs fork, which
-#     opens the pull request to microsoft/winget-pkgs.
-# Without the optional secrets, the AUR and winget files are only written to
-# dist/ and attached nowhere. The .deb, .rpm and .apk packages go to the release.
+# pushed (or by hand: "goreleaser release --clean"). It makes a draft release, and
+# publishes nothing anywhere else: the files are not signed yet at that moment.
+#   - Homebrew and Scoop: the cask and the manifest are written to dist/;
+#     .github/workflows/channels.yml publishes them once the release is signed
+#     and published. The container image: docker.yml. The wheels: pypi.yml.
+#   - AUR and winget: their files are written to dist/, to send by hand.
+# The .deb, .rpm and .apk packages go to the release.
 version: 2
 
 project_name: attackscout-agent
@@ -93,13 +88,14 @@ release:
     owner: AttackScout
     name: attackscout-agent
   draft: true
+  replace_existing_draft: true # "Re-run" does not leave two drafts
 
 homebrew_casks:
   - name: attackscout-agent
+    skip_upload: true # channels.yml, after the signature
     repository:
       owner: AttackScout
       name: homebrew-tap
-      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
     directory: Casks
     homepage: https://github.com/AttackScout/attackscout-agent
     description: Read-only website security check from inside the server (CVE, KEV, end of life, exposed files)
@@ -115,10 +111,10 @@ homebrew_casks:
 
 scoops:
   - name: attackscout-agent
+    skip_upload: true # channels.yml, after the signature
     repository:
       owner: AttackScout
       name: scoop-bucket
-      token: "{{ .Env.SCOOP_BUCKET_GITHUB_TOKEN }}"
     homepage: https://github.com/AttackScout/attackscout-agent
     description: Read-only website security check from inside the server (CVE, KEV, end of life, exposed files)
     license: MIT
@@ -133,9 +129,8 @@ aurs:
     license: MIT
     provides: [attackscout-agent]
     conflicts: [attackscout-agent]
-    private_key: '{{ index .Env "AUR_KEY" }}'
     git_url: ssh://aur@aur.archlinux.org/attackscout-agent-bin.git
-    skip_upload: '{{ if index .Env "AUR_KEY" }}false{{ else }}true{{ end }}'
+    skip_upload: true
     commit_msg_template: "attackscout-agent {{ .Tag }}"
     package: |-
       install -Dm755 "./attackscout-agent" "${pkgdir}/usr/bin/attackscout-agent"
@@ -159,12 +154,11 @@ winget:
     release_notes_url: https://github.com/AttackScout/attackscout-agent/blob/main/CHANGELOG.md
     tags: [security, cve, vulnerability, sarif, wordpress, devsecops]
     commit_msg_template: "New version: AttackScout.AttackscoutAgent {{ .Version }}"
-    skip_upload: '{{ if index .Env "WINGET_GITHUB_TOKEN" }}false{{ else }}true{{ end }}'
+    skip_upload: true
     repository:
       owner: AttackScout
       name: winget-pkgs
       branch: "AttackScout.AttackscoutAgent-{{ .Version }}"
-      token: '{{ index .Env "WINGET_GITHUB_TOKEN" }}'
       pull_request:
         enabled: true
         draft: true
