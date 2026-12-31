@@ -293,6 +293,8 @@ jobs:
 | Azure DevOps | `ci/azure-devops/attackscout-agent.yml` template or the `AttackScoutAgent@0` task | [Azure DevOps](docs/azure-devops.md) |
 | Anything else | `attackscout-agent scan --repository --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
 
+An example `.env` or a key of the tests fails the job? [Leave it out with a reference](docs/ci-integration.md#leave-out-an-example-file).
+
 On a server, the same command works from cron or a deployment hook; in cron, give [the whole path of the program](docs/ci-integration.md#cron-on-a-server).
 
 ## Docker

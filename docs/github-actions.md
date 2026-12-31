@@ -48,6 +48,8 @@ jobs:
 | `pr-comment` | `auto` | On a `pull_request` event, post the Markdown report as one comment updated at each run; `false` turns it off. Needs `pull-requests: write`; pull requests from forks get a read-only token, so the action only warns |
 | `github-token` | `${{ github.token }}` | Token to download the release and to comment |
 
+To accept an example file (a `.env` or a key of the tests), use a reference: `args: --baseline .attackscout-baseline.json`. See [leave out an example file](ci-integration.md#leave-out-an-example-file).
+
 Outputs: `sarif-file`, `exit-code` and `markdown-file` (the Markdown report).
 
 The SARIF report is uploaded even when the threshold fails the job, so the alerts are always visible. Private repositories need GitHub Advanced Security (or GitHub Code Security) for code scanning; set `upload-sarif: false` otherwise and keep the report with `actions/upload-artifact`.

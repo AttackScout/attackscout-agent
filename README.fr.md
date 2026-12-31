@@ -291,6 +291,8 @@ jobs:
 | Azure DevOps | modèle `ci/azure-devops/attackscout-agent.yml` ou tâche `AttackScoutAgent@0` | [Azure DevOps](docs/azure-devops.md) |
 | Autre | `attackscout-agent scan --repository --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
 
+Un `.env` d'exemple ou une clé des tests fait échouer le job ? [Écartez-le avec une référence](docs/ci-integration.md#leave-out-an-example-file) (en anglais).
+
 Sur un serveur, la même commande fonctionne depuis cron ou un script de déploiement ; dans cron, donnez [le chemin complet du programme](docs/ci-integration.md#cron-on-a-server).
 
 ## Réseau : ce qui sort de la machine

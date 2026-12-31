@@ -58,6 +58,24 @@ Cron looks for programs in `/usr/bin` and `/bin` only: give the whole path. The 
 0 6 * * 1 /usr/local/bin/attackscout-agent scan --json --quiet > /var/log/attackscout-agent.json
 ```
 
+## Leave out an example file
+
+A repository often holds a `.env` or a key that are examples or fixtures. `--fail-on` leaves out no file: it only sets the severity that fails. To accept the files that you know, and to be told of the next ones, write a reference once, read it, and commit it:
+
+```sh
+# an empty database directory: the reference then holds no CVE, only files
+attackscout-agent scan --repository --db "$(mktemp -d)" --format json --output .attackscout-baseline.json
+grep '"path"' .attackscout-baseline.json      # what you are about to accept
+```
+
+Then, in CI:
+
+```sh
+attackscout-agent scan --repository --fail-on high --baseline .attackscout-baseline.json
+```
+
+The findings of the reference are hidden and counted ("2 findings already in the baseline report are hidden"); a new `.env`, or the same name in another directory, still fails. The path is the one from the directory scanned: write the reference from the root of the repository. Do not accept a real secret this way: remove it from the repository and its history, and change it.
+
 ## Notes
 
 - In CI, use `--repository`: a checkout has a `.git` directory and the permissions of the runner, which a site that is served must not have. Files that hold secrets (`.env`, private keys, Terraform state), dumps and archives are still reported.

@@ -15,7 +15,7 @@
 # "db update" step downloads the OSV, CISA KEV and endoflife.date data.
 # --repository --sysroot "": your project is a checkout, not a site that is served,
 # and the software of the job image is not yours. The databases that the job
-# keeps in .attackscout-db are left out of the checks.
+# keeps in .attackscout-db are not reported as backups.
 
 variables:
   ATTACKSCOUT_VERSION: "0.3.4"
