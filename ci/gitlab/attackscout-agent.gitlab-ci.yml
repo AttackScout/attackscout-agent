@@ -3,7 +3,7 @@
 # Include it from your .gitlab-ci.yml:
 #
 #   include:
-#     - remote: https://raw.githubusercontent.com/AttackScout/attackscout-agent/v0.3.3/ci/gitlab/attackscout-agent.gitlab-ci.yml
+#     - remote: https://raw.githubusercontent.com/AttackScout/attackscout-agent/v0.3.4/ci/gitlab/attackscout-agent.gitlab-ci.yml
 #
 #   attackscout-agent:
 #     variables:
@@ -17,7 +17,7 @@
 # project, so they are not scanned.
 
 variables:
-  ATTACKSCOUT_VERSION: "0.3.3"
+  ATTACKSCOUT_VERSION: "0.3.4"
   ATTACKSCOUT_PATH: "."
   ATTACKSCOUT_FAIL_ON: "high"
   ATTACKSCOUT_ARGS: ""
@@ -37,7 +37,17 @@ attackscout-agent:
     - |
       if [ "${ATTACKSCOUT_DB_UPDATE}" = "true" ]; then
         # not the database of the image's own distribution: its packages are not scanned
-        attackscout-agent db update --db .attackscout-db --ecosystems "${ATTACKSCOUT_ECOSYSTEMS:-npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven}" || echo "some databases could not be downloaded"
+        eco="${ATTACKSCOUT_ECOSYSTEMS:-npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven}"
+        for try in 1 2; do
+          attackscout-agent db update --db .attackscout-db --ecosystems "${eco}" > attackscout-db.log 2>&1 || true
+          cat attackscout-db.log
+          absent=$(echo "${eco},CISA KEV" | tr ',' '\n' | while read -r s; do grep -qE "^${s}: (ok|[0-9]+ records of)" attackscout-db.log || echo "${s};"; done)
+          if [ -z "${absent}" ]; then break; fi
+        done
+        if [ -n "${absent}" ]; then
+          echo "attackscout-agent could not download:" ${absent} "nothing was scanned. Without this data, the scan would find no vulnerability, whatever the project contains. The lines above give the reason. Run the job again, or set ATTACKSCOUT_DB_UPDATE to false to use the databases of the cache."
+          exit 1
+        fi
       fi
     - attackscout-agent scan --sysroot "" --db .attackscout-db --root "${ATTACKSCOUT_PATH}" --project "${ATTACKSCOUT_PATH}" --format sarif --output gl-attackscout-agent.sarif ${ATTACKSCOUT_ARGS} || true
     - attackscout-agent scan --sysroot "" --db .attackscout-db --root "${ATTACKSCOUT_PATH}" --project "${ATTACKSCOUT_PATH}" --format json --output attackscout-agent.json ${ATTACKSCOUT_ARGS} || true
