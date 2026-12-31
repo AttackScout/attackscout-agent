@@ -93,6 +93,9 @@ type Item struct {
 	Vulns []vulns.Vuln `json:"vulnerabilities,omitempty"`
 	// OldKernel: package of a kernel replaced by a newer installed one.
 	OldKernel bool `json:"old_kernel,omitempty"`
+	// Headers: package of the headers of the kernel. The CVEs of the kernel that
+	// the distribution attaches to it are counted apart (Unfixed.Headers).
+	Headers bool `json:"kernel_headers,omitempty"`
 }
 
 // Report is the full result.
@@ -122,6 +125,26 @@ type Report struct {
 	BaselineHidden int `json:"baseline_hidden,omitempty"`
 	// EPSSFiltered: CVE findings hidden by --min-epss.
 	EPSSFiltered int `json:"epss_filtered,omitempty"`
+	// Summary is nil when no anonymous summary was sent; Asking: the user is
+	// asked after the report.
+	Summary *Summary `json:"anonymous_summary,omitempty"`
+	Asking  bool     `json:"-"`
+}
+
+// Summary is the anonymous summary of the run, sent with the consent of the
+// user: what left the machine, and where it went.
+type Summary struct {
+	URL string `json:"url"`
+	// Sent: the server accepted it. Otherwise Error says why, and nothing tells
+	// whether a part of it left.
+	Sent  bool   `json:"sent"`
+	Error string `json:"error,omitempty"`
+	// Software and Identifiers are the numbers of names with a version, and of
+	// findings and CVEs, in the summary.
+	Software    int `json:"software"`
+	Identifiers int `json:"identifiers"`
+	// MonthID: it had the random number of the month, which only a saved choice gives.
+	MonthID bool `json:"month_id"`
 }
 
 // Options selects what to scan. Empty fields are skipped.
@@ -208,6 +231,8 @@ func Run(ctx context.Context, o Options) Report {
 	// 1. End of life
 	prog("checks", 0, 0, "")
 	eolFs, known, unknown := CheckEOL(inv.Components, o.EOL, o.Now)
+	sysFs, sysKnown, sysUnknown := CheckSystemEOL(o.SysRoot, o.EOL, o.Now)
+	eolFs, known, unknown = append(sysFs, eolFs...), known+sysKnown, unknown+sysUnknown
 	switch {
 	case known == 0:
 		add("end-of-life", eolFs, NotChecked, i18n.M("note.eol.none"), 0)

@@ -20,6 +20,8 @@ type Cycle struct {
 	EOL    string `json:"eol,omitempty"`
 	Ended  bool   `json:"ended,omitempty"`
 	Latest string `json:"latest,omitempty"`
+	// Extended is the end of the paid support that follows, for a distribution.
+	Extended string `json:"extended,omitempty"`
 }
 
 // Product is a product and its branches.
@@ -46,6 +48,7 @@ type Status struct {
 	Known    bool       // a branch matched
 	EOL      bool       // branch is past its end of life
 	EOLDate  *time.Time // nil when unknown
+	Extended *time.Time // end of the paid support, nil without one
 	DaysLeft int        // days until end of life, when EOLDate is set and not reached
 	Latest   string     // latest patch of the branch, may be empty
 	Behind   bool       // version is older than Latest
@@ -104,6 +107,9 @@ func (t *Table) Lookup(product, version string, now time.Time) Status {
 		} else {
 			st.DaysLeft = int(d.Sub(now).Hours() / 24)
 		}
+	}
+	if d, err := time.Parse("2006-01-02", c.Extended); err == nil {
+		st.Extended = &d
 	}
 	if c.Latest != "" && Compare(version, c.Latest) < 0 {
 		st.Behind = true

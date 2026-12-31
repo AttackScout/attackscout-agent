@@ -32,7 +32,7 @@ import (
 //
 // A scan reads the lines of the installed packages only. When the index is
 // missing or was made from another archive, the scan makes it.
-const indexVersion = 5
+const indexVersion = 6
 
 // allReleases is the only part of the index of a language ecosystem.
 const allReleases = "all"

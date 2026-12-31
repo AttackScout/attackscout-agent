@@ -149,3 +149,62 @@ func TestJudgeLibraries(t *testing.T) {
 		t.Errorf("%+v %+v", s, r)
 	}
 }
+
+// A package of Debian maintained by a person: the record that names it is
+// enough, a record that names another one of a close name is not.
+func TestJudgePersonalMaintainer(t *testing.T) {
+	record := func(id, pkg, eco string) string {
+		return `{"id":"DEBIAN-` + id + `","published":"2026-12-01T00:00:00Z","affected":[{"package":{"name":"` + pkg + `","ecosystem":"` + eco + `"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"5.6.1+really5.4.5-1"}]}]}]}`
+	}
+	db := Offline{Dir: distroDB(t, "Debian", map[string]string{
+		"1.json": record("CVE-2024-3094", "xz-utils", "Debian:13"),
+		"2.json": record("CVE-2026-2001", "dhcpcd", "Debian:13"),
+		"3.json": record("CVE-2026-2002", "linux", "Debian:13"),
+	}), Now: recordNow}
+	pkg := func(name, source, version string, set func(*inventory.Component)) inventory.Component {
+		c := sys("Debian", "12", name, source, version)
+		set(&c)
+		return c
+	}
+	personal := func(c *inventory.Component) { c.Personal = true }
+	unsure := func(c *inventory.Component) { c.Unsure = true }
+	foreign := func(c *inventory.Component) { c.Foreign = true }
+	for _, c := range []struct {
+		name, cve, want string
+		comp            inventory.Component
+	}{
+		{"the package of Debian", "CVE-2024-3094", "", pkg("liblzma5", "xz-utils", "5.4.1-1+deb12u2", personal)},
+		{"nothing says where it comes from", "CVE-2024-3094", ReasonNotComparable, pkg("liblzma5", "xz-utils", "5.6.1-1", unsure)},
+		{"the one of the next release", "CVE-2024-3094", ReasonNotComparable, pkg("liblzma5", "xz-utils", "5.6.1-1", foreign)},
+		{"a close name", "CVE-2026-2001", ReasonOtherName, pkg("dhcpcd5", "dhcpcd5", "9.4.1-24~deb12u4", personal)},
+		{"not a kernel", "CVE-2026-2002", ReasonHostKernel, pkg("qhimdtransfer", "linux-minidisc", "0.9.16-1", personal)},
+		{"the kernel of a newer release", "CVE-2026-2002", ReasonNotComparable + "," + ReasonHostKernel, pkg("linux-perf-6.1", "linux-6.1", "6.1.1-1", unsure)},
+	} {
+		j, err := db.Judge(context.Background(), c.cve, []inventory.Component{c.comp}, "")
+		if err != nil || strings.Join(reasonCodes(j), ",") != c.want {
+			t.Errorf("%s: %v %+v", c.name, err, j)
+		}
+	}
+}
+
+// The headers of the kernel have its CVEs, and run nothing: the question is
+// about the kernel, and never "not affected" because of them.
+func TestJudgeKernelHeaders(t *testing.T) {
+	db := Offline{Dir: distroDB(t, "Debian", map[string]string{
+		"1.json": `{"id":"DEBIAN-CVE-2026-90001","details":"In the Linux kernel, x","affected":[{"package":{"name":"linux","ecosystem":"Debian:12"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"6.1.197-1"}]}]}]}`}), Now: recordNow}
+	headers := sys("Debian", "12", "linux-libc-dev", "linux", "6.1.190-1")
+	image := sys("Debian", "12", "linux-image-6.1.0-51-amd64", "linux", "6.1.197-1")
+	for _, c := range []struct {
+		name, running, want string
+		comps               []inventory.Component
+	}{
+		{"container", "6.18.0", ReasonHostKernel, []inventory.Component{headers}},
+		{"the kernel that runs is fixed", "6.1.0-51-amd64", "", []inventory.Component{headers, image}},
+		{"another kernel runs", "6.1.0-50-amd64", ReasonOtherKernel, []inventory.Component{headers, image}},
+	} {
+		j, err := db.Judge(context.Background(), "CVE-2026-90001", c.comps, c.running)
+		if err != nil || strings.Join(reasonCodes(j), ",") != c.want {
+			t.Errorf("%s: %v %+v", c.name, err, j)
+		}
+	}
+}

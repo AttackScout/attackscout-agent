@@ -276,7 +276,7 @@ func (c tolerantClient) judged(ctx context.Context, ids map[string]bool) (map[st
 	records, err := c.records(ctx, ids, true)
 	out := map[string][]string{}
 	for _, rec := range records {
-		out[rec.ID] = rec.judgedPackages().Packages
+		out[rec.ID] = rec.judgedPackages().families()
 	}
 	return out, err
 }

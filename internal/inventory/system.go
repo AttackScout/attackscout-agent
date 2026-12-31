@@ -24,6 +24,8 @@ const KindSystemPackage = "system-package"
 // KindWebServer is nginx, Apache httpd or IIS.
 const KindWebServer = "web-server"
 
+const dpkgStatus = "var/lib/dpkg/status"
+
 // systemDBs are the package databases read under the system root, with the
 // extractor that parses them and, for the text ones, what the last package
 // must say. Nothing is executed: the files are read.
@@ -32,7 +34,7 @@ var systemDBs = []struct {
 	last *regexp.Regexp
 	new  func(*cpb.PluginConfig) (filesystem.Extractor, error)
 }{
-	{"var/lib/dpkg/status", regexp.MustCompile(`(?m)^(Version:|Status: .* (not-installed|config-files)$)`), dpkg.New},
+	{dpkgStatus, regexp.MustCompile(`(?m)^(Version:|Status: .* (not-installed|config-files)$)`), dpkg.New},
 	{"lib/apk/db/installed", regexp.MustCompile(`(?m)^V:`), apk.New},
 	{"var/lib/rpm/rpmdb.sqlite", nil, rpm.New},
 	{"var/lib/rpm/Packages.db", nil, rpm.New},
@@ -114,6 +116,14 @@ func SystemPackages(sysroot string, log *disk.Log) (out []Component, complete bo
 				bad(disk.Unread{Path: full, Code: disk.Damaged, Detail: firstLine(s)})
 			}
 		}
+		var lists aptLists
+		if db.path == dpkgStatus && (eco == "Debian" || eco == "Ubuntu") {
+			wanted := map[string]bool{}
+			for _, p := range pkgs {
+				wanted[p.Name] = true
+			}
+			lists = readAptLists(sfs, eco, rel.Codename, wanted)
+		}
 		for _, p := range pkgs {
 			// gpg-pubkey entries are the keys of the rpm repositories
 			if p.Version == "" || p.Name == "gpg-pubkey" {
@@ -121,13 +131,20 @@ func SystemPackages(sysroot string, log *disk.Log) (out []Component, complete bo
 			}
 			name, version := trackedAs(eco, p.Name, p.Version, p.Metadata)
 			source, sourceVersion := builtFrom(name, version, p.Metadata)
+			isForeign, isUnsure, personal := foreign(eco, p.Metadata), unsure(eco, p.Metadata), false
+			if db.path == dpkgStatus && (eco == "Debian" || eco == "Ubuntu") {
+				isForeign, isUnsure, personal = lists.origin(eco, release, p.Name, p.Version, isForeign, isUnsure)
+			}
 			out = append(out, Component{Kind: KindSystemPackage, Name: p.Name, Version: p.Version, Ecosystem: eco,
 				Package: name, Source: full, Exact: true, Raw: p, Release: release, Distro: rel.Name,
-				TrackedVersion: version, SourcePackage: source, SourceVersion: sourceVersion, Foreign: foreign(eco, p.Metadata), Unsure: unsure(eco, p.Metadata), Pro: pro})
+				TrackedVersion: version, SourcePackage: source, SourceVersion: sourceVersion, Foreign: isForeign, Unsure: isUnsure, Personal: personal, Pro: pro})
 		}
 	}
 	return out, complete
 }
+
+// UbuntuPro tells whether the system under sysroot has a subscription.
+func UbuntuPro(sysroot string) bool { return ubuntuPro(sysroot) }
 
 // ubuntuPro tells whether the Ubuntu Pro (ESM) repositories are enabled: the
 // fixes reserved to subscribers can then be installed.

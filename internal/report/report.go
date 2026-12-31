@@ -89,16 +89,40 @@ type TextOptions struct {
 	Explain   bool // plain-language explanation under each finding
 }
 
+// networkLines says what left the machine, and where it went.
+func networkLines(r scan.Report) []i18n.Msg {
+	first := i18n.M("report.network.off")
+	switch {
+	case r.CVEMode == "online":
+		first = i18n.M("report.network.on")
+	case r.Summary != nil || r.Asking:
+		first = i18n.M("report.network.scan")
+	}
+	if r.Summary == nil {
+		return []i18n.Msg{first}
+	}
+	return []i18n.Msg{first, SummaryLine(*r.Summary)}
+}
+
+// SummaryLine says what an anonymous summary held, and where it was sent.
+func SummaryLine(s scan.Summary) i18n.Msg {
+	if !s.Sent {
+		return i18n.M("share.failed", s.URL, i18n.Printable(s.Error))
+	}
+	if s.MonthID {
+		return i18n.M("share.sent.month", s.URL, s.Software, s.Identifiers)
+	}
+	return i18n.M("share.sent", s.URL, s.Software, s.Identifiers)
+}
+
 // TextWith writes the human report with options.
 func TextWith(w io.Writer, r scan.Report, version, lang string, o TextOptions) error {
 	auditLink := o.AuditLink
 	t := func(key string, args ...any) string { return i18n.M(key, args...).Render(lang) }
 	var b strings.Builder
 	fmt.Fprintln(&b, t("report.title", version))
-	if r.CVEMode == "online" {
-		fmt.Fprintln(&b, t("report.network.on"))
-	} else {
-		fmt.Fprintln(&b, t("report.network.off"))
+	for _, m := range networkLines(r) {
+		fmt.Fprintln(&b, m.Render(lang))
 	}
 	for _, kv := range [][2]string{{"root", r.Root}, {"nginx", r.Nginx}, {"apache", r.Apache}} {
 		if kv[1] != "" {
@@ -258,6 +282,7 @@ type jsonComponent struct {
 	Certainty string       `json:"certainty"`
 	CVEStatus string       `json:"cve_status"`
 	OldKernel bool         `json:"old_kernel,omitempty"`
+	Headers   bool         `json:"kernel_headers,omitempty"`
 	Vulns     []vulns.Vuln `json:"vulnerabilities,omitempty"`
 }
 
@@ -285,6 +310,7 @@ type jsonReport struct {
 	Lang        string         `json:"lang"`
 	Generated   string         `json:"generated"`
 	NetworkUsed bool           `json:"network_used"`
+	Summarized  *scan.Summary  `json:"anonymous_summary,omitempty"`
 	CVEMode     string         `json:"cve_mode"`
 	EOLDataDate string         `json:"eol_data_date"`
 	Root        string         `json:"root,omitempty"`
@@ -314,7 +340,7 @@ type jsonGap struct {
 // JSON writes the machine report.
 func JSON(w io.Writer, r scan.Report, version, lang string) error {
 	out := jsonReport{Tool: "attackscout-agent", Version: version, Lang: lang, Generated: r.Generated.Format("2006-01-02T15:04:05Z"),
-		NetworkUsed: r.CVEMode == "online", CVEMode: r.CVEMode, EOLDataDate: r.EOLDate,
+		NetworkUsed: r.CVEMode == "online" || r.Summary != nil, Summarized: r.Summary, CVEMode: r.CVEMode, EOLDataDate: r.EOLDate,
 		Root: r.Root, Nginx: r.Nginx, Apache: r.Apache, Summary: Counts(r.Findings), Unchecked: r.Unchecked,
 		ReadErrors: Unread(r.Missing, lang), KEVLoaded: r.KEVLoaded, Exploited: r.Exploited,
 		EPSSLoaded: r.EPSSLoaded, EPSSDate: r.EPSSDate, Hidden: r.BaselineHidden, Filtered: r.EPSSFiltered,
@@ -336,7 +362,7 @@ func JSON(w io.Writer, r scan.Report, version, lang string) error {
 	_, _ = b.Write(head)
 	err = writeArray(b, "components", len(r.Items), func(i int) any {
 		it := r.Items[i]
-		return jsonComponent{Component: it.Component, Certainty: it.Certainty(), CVEStatus: it.CVE, OldKernel: it.OldKernel, Vulns: it.Vulns}
+		return jsonComponent{Component: it.Component, Certainty: it.Certainty(), CVEStatus: it.CVE, OldKernel: it.OldKernel, Headers: it.Headers, Vulns: it.Vulns}
 	})
 	if err != nil {
 		return err

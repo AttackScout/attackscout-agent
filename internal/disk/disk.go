@@ -36,6 +36,7 @@ const (
 	Timeout     = "timeout"      //
 	Command     = "command"      // a command that should print its version did not
 	Skipped     = "skipped"      // an entry of the file, see Detail
+	Hidden      = "hidden"       // names a package by an address or a path, which is not shown
 	DirectOnly  = "direct_only"  // the file does not list the indirect dependencies
 	NoLockfile  = "no_lockfile"  // installed packages, without the file that lists them
 	Manifest    = "manifest"     // names the packages wanted, without a lockfile

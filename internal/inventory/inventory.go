@@ -92,14 +92,16 @@ type Component struct {
 	// The rest is for system packages only. Distro names the system in the
 	// messages. TrackedVersion is the version compared with the fixed versions of
 	// the distribution. SourcePackage and SourceVersion are the package it was
-	// built from: its binary packages are updated together. Foreign: not built by the distribution. Unsure: nothing
-	// proves that it was. Pro: the Ubuntu Pro repositories are enabled.
+	// built from: its binary packages are updated together. Foreign: not built by the distribution
+	// for this release. Unsure: nothing proves that it was. Personal: it was, and only the lists of apt or its
+	// version say so (see aptLists). Pro: the Ubuntu Pro repositories are enabled.
 	Distro         string `json:"-"`
 	TrackedVersion string `json:"-"`
 	SourcePackage  string `json:"-"`
 	SourceVersion  string `json:"-"`
 	Foreign        bool   `json:"-"`
 	Unsure         bool   `json:"-"`
+	Personal       bool   `json:"-"`
 	Pro            bool   `json:"-"`
 }
 
@@ -226,7 +228,7 @@ func Collect(o Options) Result {
 		}
 	}
 	r.Components = append(r.Components, TerraformBinaries(o.Exec)...)
-	r.Components = uniq(r.Components)
+	r.Components = uniq(shaped(r.Components, log))
 	for i := range r.Components {
 		Locate(&r.Components[i], o.Root)
 	}

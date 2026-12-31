@@ -10,6 +10,7 @@ import (
 	"hash/crc32"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,6 +61,26 @@ func askRemote(ctx context.Context, c *http.Client, u string) remoteArchive {
 		}
 	}
 	return r
+}
+
+// RemoteSizes asks how large the archives are, before their download. An
+// archive whose server does not answer is left out: the download that follows
+// gives the error.
+func RemoteSizes(ctx context.Context, remote string, c *http.Client, ecosystems []string) map[string]int64 {
+	out := map[string]int64{}
+	for _, eco := range ecosystems {
+		if _, ok := out[eco]; ok {
+			continue
+		}
+		if r := askRemote(ctx, c, archiveURL(remote, eco)); r.size > 0 {
+			out[eco] = r.size
+		}
+	}
+	return out
+}
+
+func archiveURL(remote, eco string) string {
+	return strings.TrimSuffix(remote, "/") + "/" + url.PathEscape(eco) + "/all.zip"
 }
 
 // inParts tells whether an archive is worth several connections and whether

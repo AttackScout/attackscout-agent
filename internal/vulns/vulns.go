@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -277,7 +276,7 @@ func (x index) judged(ids map[string]bool) (map[string][]string, error) {
 		if err := json.Unmarshal(data, &j); err != nil {
 			return err
 		}
-		out[id] = j.Packages
+		out[id] = j.families()
 		return nil
 	})
 	return out, err
@@ -440,7 +439,7 @@ func Update(ctx context.Context, dir, remote string, c *http.Client, ecosystems 
 // index is to be made.
 func fetch(ctx context.Context, dir, remote string, c *http.Client, eco string, now time.Time) (bool, error) {
 	path := ArchivePath(dir, eco)
-	u := strings.TrimSuffix(remote, "/") + "/" + url.PathEscape(eco) + "/all.zip"
+	u := archiveURL(remote, eco)
 	r := askRemote(ctx, c, u)
 	if r.sameFile(path) {
 		// nothing new: the data is as recent as today's

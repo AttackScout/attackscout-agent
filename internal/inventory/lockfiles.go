@@ -430,11 +430,11 @@ func (r *lockReader) read(eco string, x filesystem.Extractor, e disk.Entry) {
 	case errors.Is(err, context.DeadlineExceeded):
 		r.log.Add(disk.Unread{Path: e.Path, Code: disk.Timeout})
 	case err != nil:
-		r.log.Add(disk.Unread{Path: e.Path, Code: disk.Damaged, Detail: firstLine(err.Error())})
+		r.log.Add(disk.Unread{Path: e.Path, Code: disk.Damaged, Detail: withoutQuotes(firstLine(err.Error()))})
 	default:
 		r.listed[eco] = append(r.listed[eco], path.Dir(e.Rel))
 		if len(said) > 0 {
-			detail := firstLine(said[0])
+			detail := withoutQuotes(firstLine(said[0]))
 			if n := len(said) - 1; n > 0 {
 				detail += fmt.Sprintf(" +%d", n)
 			}

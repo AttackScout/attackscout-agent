@@ -129,7 +129,8 @@ Scan flags:
   --output FILE    write the report to FILE instead of the standard output
   --fail-on SEV    exit 1 when a finding is at least critical, high, medium, low or info
   --no-audit-link  hide the link to the free external audit (text and markdown)
-  --sysroot DIR    where to read the dpkg, rpm and apk databases (default: /)
+  --sysroot DIR    where to read the dpkg, rpm and apk databases (default: /);
+                   "" with --root or --project: leave this machine out (CI)
   --lang LANG      en (default) or fr
   --online         query api.osv.dev (sends package names, versions and ecosystems only;
                    "affected" also sends the CVE identifier)
@@ -328,6 +329,9 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 		}
 	}
 	start := e.now()
+	if withoutMachine(fs, *root, projects) {
+		e = e.projectsOnly()
+	}
 	if *nginx == "" {
 		*nginx = firstDir(e.nginx)
 	}
@@ -367,7 +371,7 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	if base != nil {
 		rep.Findings, rep.BaselineHidden = base.Filter(rep.Findings)
 	}
-	defer shareRun(rep, "scan", e.now().Sub(start), shareMode, *sharePreview, *lang, *quiet, stderr, e)
+	sh := sharing{"scan", e.now().Sub(start), shareMode, *sharePreview, *lang, *quiet, stderr, e, *format == "json"}
 	out := stdout
 	if *output != "" {
 		f, ferr := os.Create(*output)
@@ -378,6 +382,8 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 		defer func() { _ = f.Close() }()
 		out = f
 	}
+	sh.before(&rep)
+	defer sh.after(rep)
 	switch *format {
 	case "json":
 		err = report.JSON(out, rep, version(), *lang)
@@ -400,6 +406,24 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 		}
 	}
 	return ExitOK
+}
+
+// withoutMachine tells whether the user excluded this machine: --sysroot "", with
+// the directories to look at. On a CI runner, PHP, Node.js, nginx and Apache
+// are the ones of the runner, not of the project.
+func withoutMachine(fs *flag.FlagSet, root string, projects []string) bool {
+	excluded := false
+	fs.Visit(func(f *flag.Flag) {
+		excluded = excluded || f.Name == "sysroot" && f.Value.String() == ""
+	})
+	return excluded && (root != "" || len(projects) > 0)
+}
+
+// projectsOnly runs no command and looks at no configuration that the user did
+// not name.
+func (e env) projectsOnly() env {
+	e.exec, e.phpDirs, e.nginx, e.apache = nil, nil, nil, nil
+	return e
 }
 
 // database returns the directory of the databases, "" when they must not be
@@ -474,6 +498,7 @@ func runDBUpdate(args []string, stdout, stderr io.Writer, e env) int {
 			list = append(list, eco)
 		}
 	}
+	announceSize(stderr, dir, vulns.RemoteSizes(context.Background(), archiveHost, vulns.NewHTTPClient(), list))
 	res := vulns.Update(context.Background(), dir, archiveHost, vulns.NewHTTPClient(), list)
 	for k, v := range vulns.UpdateFeeds(context.Background(), dir, kevURL, epssURL, eolBase, vulns.NewHTTPClient(), eol.Slugs, eol.CachePath) {
 		res[k] = v
@@ -501,6 +526,42 @@ func runDBUpdate(args []string, stdout, stderr io.Writer, e env) int {
 		_, _ = fmt.Fprintln(stderr, hint.Render("en"))
 	}
 	return code
+}
+
+// announceSize says how much room the databases take, before their download: 1.4
+// GB for Ubuntu, more than some servers have left. The indexes and the
+// other sources add less than a tenth to the archives.
+func announceSize(w io.Writer, dir string, sizes map[string]int64) {
+	var total int64
+	ecos := make([]string, 0, len(sizes))
+	for eco, n := range sizes {
+		total += n
+		ecos = append(ecos, eco)
+	}
+	if total == 0 {
+		return
+	}
+	sort.Slice(ecos, func(a, b int) bool {
+		if sizes[ecos[a]] != sizes[ecos[b]] {
+			return sizes[ecos[a]] > sizes[ecos[b]]
+		}
+		return ecos[a] < ecos[b]
+	})
+	for i, eco := range ecos {
+		ecos[i] = eco + " " + humanSize(sizes[eco])
+	}
+	_, _ = fmt.Fprintln(w, i18n.M("db.size", dir, humanSize(total+total/12), strings.Join(ecos, ", ")).Render("en"))
+}
+
+// humanSize writes a size as the disks count it: 1 GB is 1000 MB.
+func humanSize(n int64) string {
+	switch {
+	case n >= 1e9:
+		return fmt.Sprintf("%.1f GB", float64(n)/1e9)
+	case n >= 1e6:
+		return fmt.Sprintf("%d MB", n/1e6)
+	}
+	return "1 MB"
 }
 
 // certificatesHint says what to install when this system has no root

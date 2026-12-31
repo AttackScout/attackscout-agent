@@ -15,6 +15,18 @@ var reKernelImage = regexp.MustCompile(`^linux-image-.*\d+\.\d+|^kernel(-[a-z0-9
 // IsKernelImage tells whether a system package holds a kernel to start.
 func IsKernelImage(name string) bool { return reKernelImage.MatchString(name) }
 
+// reKernelHeaders recognizes the packages built from the kernel that only serve
+// to compile: the header files, and the scripts that go with them. The gcc of
+// Debian brings linux-libc-dev in most of the container images.
+var reKernelHeaders = regexp.MustCompile(`^linux-libc-dev(-|$)|^linux-([a-z0-9.-]+-)?headers(-|$)|^linux-kbuild-\d|^linux-(lts|virt|edge|stable)-dev$|^kernel(-[a-z0-9]+)*-(headers|devel)(-matched)?$`)
+
+// KernelHeaders tells whether a system package holds the headers of the kernel,
+// and nothing that runs. The distributions attach every CVE of the kernel to
+// it, because it has the same source.
+func (c Component) KernelHeaders() bool {
+	return c.Kind == KindSystemPackage && reKernelHeaders.MatchString(c.Name)
+}
+
 // RunningKernel returns the version of the kernel that runs, as "uname -r"
 // prints it, read under sysroot; "" when it is not known.
 func RunningKernel(sysroot string) string {

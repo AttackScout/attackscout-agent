@@ -41,6 +41,9 @@
       "type": "boolean",
       "description": "true only with --online"
     },
+    "anonymous_summary": {
+      "$ref": "#/$defs/anonymous_summary"
+    },
     "cve_mode": {
       "enum": [
         "offline",
@@ -267,12 +270,73 @@
         "old_kernel_packages": {
           "type": "integer",
           "minimum": 0
+        },
+        "kernel_headers": {
+          "type": "object",
+          "description": "CVEs of the kernel attached to the packages of its headers, not counted in cves.",
+          "required": [
+            "cves",
+            "packages"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "cves": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "packages": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "fixed": {
+              "type": "string",
+              "description": "Version that fixes some of them."
+            }
+          }
         }
       }
     }
   },
   "additionalProperties": false,
   "$defs": {
+    "anonymous_summary": {
+      "type": "object",
+      "description": "The anonymous summary sent with the consent of the user; absent when nothing was sent.",
+      "required": [
+        "url",
+        "sent",
+        "software",
+        "identifiers",
+        "month_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "sent": {
+          "type": "boolean",
+          "description": "The server accepted it."
+        },
+        "error": {
+          "type": "string"
+        },
+        "software": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "identifiers": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "month_id": {
+          "type": "boolean",
+          "description": "It had the random number of the month."
+        }
+      }
+    },
     "severity": {
       "enum": [
         "info",
@@ -415,6 +479,10 @@
         "old_kernel": {
           "type": "boolean",
           "description": "Package of a kernel replaced by a newer installed one."
+        },
+        "kernel_headers": {
+          "type": "boolean",
+          "description": "Package of the headers of the kernel: nothing in it runs."
         }
       }
     },
