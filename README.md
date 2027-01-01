@@ -35,7 +35,7 @@ Without administrator rights, the script installs in `~/.local/bin` and says whe
 >
 > **Everyone, up to 0.3.2:** `affected` could say "not affected", and `scan` could say "pass", for something that the tool had not looked at: a file that it could not read, WordPress downloaded from wordpress.org, a Laravel project above its `public` directory, `.jar` files... Since 0.3.3 it reads it, or says "unknown" or "partial" and names the place. Ask again about the CVEs that matter to you.
 
-> **Everyone, up to 0.3.3:** when a lockfile holds the address of a private registry in the place of a version, with a token in it, that address was written in the reports, and sent with `--online`. Upgrade, write your reference reports (`--baseline`, `diff`) again, and [see whether it concerns you](CHANGELOG.md#034---2026-12-31).
+> **Everyone, up to 0.3.3:** when a lockfile holds the address of a private registry in the place of a version, with a token in it, that address was written in the reports, and sent with `--online`. Upgrade, write your reference reports (`--baseline`, `diff`) again, and [see whether it concerns you](CHANGELOG.md#034---2027-01-01).
 
 ## Contents
 

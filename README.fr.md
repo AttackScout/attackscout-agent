@@ -35,7 +35,7 @@ Sans droits d'administrateur, le script installe dans `~/.local/bin` et dit s'il
 >
 > **Tout le monde, jusqu'à la 0.3.2 :** `affected` pouvait répondre « non concerné », et `scan` « ok », pour quelque chose que l'outil n'avait pas regardé : un fichier impossible à lire, un WordPress téléchargé sur wordpress.org, un projet Laravel au-dessus de son dossier `public`, des fichiers `.jar`... Depuis la 0.3.3, il le lit, ou dit « inconnu » ou « partiel » et nomme l'endroit. Reposez la question pour les CVE qui comptent pour vous.
 
-> **Tout le monde, jusqu'à la 0.3.3 :** quand un fichier de verrouillage contient l'adresse d'un registre privé à la place d'une version, avec un jeton dedans, cette adresse était écrite dans les rapports, et envoyée avec `--online`. Mettez à jour, refaites vos rapports de référence (`--baseline`, `diff`), et [voyez si cela vous concerne](CHANGELOG.md#034---2026-12-31) (en anglais).
+> **Tout le monde, jusqu'à la 0.3.3 :** quand un fichier de verrouillage contient l'adresse d'un registre privé à la place d'une version, avec un jeton dedans, cette adresse était écrite dans les rapports, et envoyée avec `--online`. Mettez à jour, refaites vos rapports de référence (`--baseline`, `diff`), et [voyez si cela vous concerne](CHANGELOG.md#034---2027-01-01) (en anglais).
 
 ## Sommaire
 
