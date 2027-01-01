@@ -9,7 +9,7 @@ Every release has its own section: the release workflow refuses a tag without on
 
 ## [Unreleased]
 
-## [0.3.4] - 2026-12-31
+## [0.3.4] - 2027-01-01
 
 **In short:**
 
