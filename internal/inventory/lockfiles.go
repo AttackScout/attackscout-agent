@@ -430,11 +430,11 @@ func (r *lockReader) read(eco string, x filesystem.Extractor, e disk.Entry) {
 	case errors.Is(err, context.DeadlineExceeded):
 		r.log.Add(disk.Unread{Path: e.Path, Code: disk.Timeout})
 	case err != nil:
-		r.log.Add(disk.Unread{Path: e.Path, Code: disk.Damaged, Detail: firstLine(err.Error())})
+		r.log.Add(disk.Unread{Path: e.Path, Code: disk.Damaged, Detail: withoutQuotes(firstLine(err.Error()))})
 	default:
 		r.listed[eco] = append(r.listed[eco], path.Dir(e.Rel))
 		if len(said) > 0 {
-			detail := firstLine(said[0])
+			detail := withoutQuotes(firstLine(said[0]))
 			if n := len(said) - 1; n > 0 {
 				detail += fmt.Sprintf(" +%d", n)
 			}
@@ -459,6 +459,9 @@ func (r *lockReader) read(eco string, x filesystem.Extractor, e disk.Entry) {
 			// package is there, and its version cannot be compared
 			c.Version, c.Raw = "", nil
 		}
+		if v := smallestNuGet(c.Version); eco == EcoNuGet && v != c.Version {
+			c.Version, c.Raw = v, nil
+		}
 		if c.Version == "" {
 			if local(pkg) {
 				continue // a part of the project
@@ -468,6 +471,9 @@ func (r *lockReader) read(eco string, x filesystem.Extractor, e disk.Entry) {
 		all = all && c.Exact
 		r.out = append(r.out, c)
 	}
+	if err == nil && eco == EcoPyPI && strings.EqualFold(filepath.Ext(e.Name), ".txt") && byAddress(data) {
+		r.log.Add(disk.Unread{Path: e.Path, Code: disk.Hidden, Ecosystem: eco})
+	}
 	if err == nil && r.directOnly(e, data, all) {
 		r.log.Add(disk.Unread{Path: e.Path, Code: disk.DirectOnly, Ecosystem: eco})
 	}
@@ -475,6 +481,14 @@ func (r *lockReader) read(eco string, x filesystem.Extractor, e disk.Entry) {
 
 // rePinned is a line of requirements.txt that sets one version.
 var rePinned = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\s*(\[[^\]]*\])?\s*===?\s*[^\s*;,]+\s*(;.*|--hash.*|\\)?$`)
+
+// reByAddress is a line of requirements.txt that takes a package from an address
+// or from a directory: "flask @ https://...", "git+ssh://...", "-e ../lib", "./x.whl".
+var reByAddress = regexp.MustCompile(`(?m)^[ \t]*(?:(?:-e|--editable)[ =]|[^-#\s][^#\n]*(?:://|[ \t]@[ \t])|\.{0,2}/)`)
+
+// byAddress tells whether a requirements.txt has such a line: the library
+// leaves the package out without a word.
+func byAddress(data []byte) bool { return reByAddress.Match(data) }
 
 // directOnly tells whether a file leaves out the packages that its own packages
 // bring: one of them may be concerned by a CVE without being named here.
@@ -494,11 +508,10 @@ func (r *lockReader) directOnly(e disk.Entry, data []byte, exact bool) bool {
 			line = line[:i]
 		}
 		line = strings.TrimSpace(line)
-		editable := strings.HasPrefix(line, "-e") || strings.HasPrefix(line, "--editable")
-		if line == "" || strings.HasPrefix(line, "-") && !editable {
-			continue
+		if line == "" || strings.HasPrefix(line, "-") || reByAddress.MatchString(line) {
+			continue // the packages taken from an address are reported by byAddress
 		}
-		if editable || !rePinned.MatchString(line) {
+		if !rePinned.MatchString(line) {
 			return true
 		}
 	}

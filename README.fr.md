@@ -31,9 +31,11 @@ Sans droits d'administrateur, le script installe dans `~/.local/bin` et dit s'il
 - **Expliqué pour tous.** `--explain` ajoute sous chaque constat ce qui pèche en mots simples, le risque pour l'activité, la première action et un guide : pour le développeur, et pour le dirigeant devenu responsable de la sécurité du jour au lendemain.
 - **Priorisé.** Les CVE exploitées activement (liste KEV de la CISA) d'abord, puis par probabilité d'exploitation [EPSS](https://www.first.org/epss/) et score CVSS. `affected CVE-...` répond en une commande à « ce serveur est-il touché par la CVE du jour ? » ; `--baseline` n'affiche que ce qui est nouveau depuis la dernière analyse, et `diff` compare deux rapports (nouveaux, corrigés, inchangés), avec une sortie Markdown prête pour un commentaire de pull request.
 
-> **Utilisateurs d'Ubuntu avec la 0.3.1 ou une version antérieure :** ces versions annonçaient « aucune CVE connue » pour tous les paquets Ubuntu, ce qui était faux. Passez à la 0.3.3, lancez `attackscout-agent db update` et refaites l'analyse ([journal des versions](CHANGELOG.md)).
+> **Utilisateurs d'Ubuntu avec la 0.3.1 ou une version antérieure :** ces versions annonçaient « aucune CVE connue » pour tous les paquets Ubuntu, ce qui était faux. Passez à la 0.3.4, lancez `attackscout-agent db update` et refaites l'analyse ([journal des versions](CHANGELOG.md)).
 >
-> **Tout le monde, jusqu'à la 0.3.2 :** `affected` pouvait répondre « non concerné », et `scan` « ok », pour quelque chose que l'outil n'avait pas regardé : un fichier impossible à lire, un WordPress téléchargé sur wordpress.org, un projet Laravel au-dessus de son dossier `public`, des fichiers `.jar`... La 0.3.3 le lit, ou dit « inconnu » ou « partiel » et nomme l'endroit. Reposez la question pour les CVE qui comptent pour vous.
+> **Tout le monde, jusqu'à la 0.3.2 :** `affected` pouvait répondre « non concerné », et `scan` « ok », pour quelque chose que l'outil n'avait pas regardé : un fichier impossible à lire, un WordPress téléchargé sur wordpress.org, un projet Laravel au-dessus de son dossier `public`, des fichiers `.jar`... Depuis la 0.3.3, il le lit, ou dit « inconnu » ou « partiel » et nomme l'endroit. Reposez la question pour les CVE qui comptent pour vous.
+
+> **Tout le monde, jusqu'à la 0.3.3 :** quand un fichier de verrouillage contient l'adresse d'un registre privé à la place d'une version, avec un jeton dedans, cette adresse était écrite dans les rapports, et envoyée avec `--online`. Mettez à jour, refaites vos rapports de référence (`--baseline`, `diff`), et [voyez si cela vous concerne](CHANGELOG.md#034---2027-01-01) (en anglais).
 
 ## Sommaire
 
@@ -68,15 +70,25 @@ Paquets :
 |---|---|
 | Homebrew (macOS, Linux) | `brew install --cask attackscout/tap/attackscout-agent` |
 | Scoop (Windows) | `scoop bucket add attackscout https://github.com/AttackScout/scoop-bucket` puis `scoop install attackscout-agent` |
-| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.3.3_amd64.deb` (joint à la version) |
-| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.3.3-1.x86_64.rpm` (joint à la version) |
-| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.3_x86_64.apk` (joint à la version) |
+| Debian, Ubuntu | `sudo apt install ./attackscout-agent_0.3.4_amd64.deb` (joint à la version) |
+| Red Hat, Rocky, AlmaLinux, Fedora | `sudo dnf install ./attackscout-agent-0.3.4-1.x86_64.rpm` (joint à la version) |
+| Alpine | `apk add --allow-untrusted ./attackscout-agent_0.3.4_x86_64.apk` (joint à la version) |
 | Go 1.26.12+ | `go install github.com/attackscout/attackscout-agent@latest` |
-| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.3.3` |
+| Docker | `docker run --rm -v "$PWD:/src:ro" ghcr.io/attackscout/attackscout-agent:0.3.4` |
 | winget (Windows) | Bientôt : le paquet n'est pas encore accepté dans `microsoft/winget-pkgs`. En attendant, utilisez le script ou Scoop. |
-| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.3.3`, crochet `attackscout-agent` |
+| pre-commit | `repo: https://github.com/AttackScout/attackscout-agent`, `rev: v0.3.4`, crochet `attackscout-agent` |
 
 Des archives pour Linux, macOS et Windows (amd64 et arm64) et `checksums.txt` sont jointes à chaque [version GitHub](https://github.com/AttackScout/attackscout-agent/releases). Vérifiez l'installation avec `attackscout-agent version`. Détails, installation manuelle et vérification des sommes (en anglais) : [install](docs/install.md).
+
+**Place sur le disque.** L'analyse ne demande que le binaire. Les données de vulnérabilités téléchargées par `db update` prennent, au 31 décembre 2026 : **1,4 Go sous Ubuntu**, 450 Mo sous Debian, 360 Mo sous Alpine, AlmaLinux et Rocky Linux, 350 Mo pour les langages seuls (`--ecosystems npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven`). `db update` annonce la taille avant de télécharger. Une mise à jour ne télécharge que ce qui a changé, et garde l'ancien fichier jusqu'à ce que le nouveau soit complet : prévoyez 1 Go libre de plus sous Ubuntu.
+
+**Fichiers signés.** À partir de la 0.3.4, chaque fichier d'une version est signé par l'identité de ce dépôt sur GitHub, sans clé qui pourrait être volée. Pour en vérifier un avec l'[outil en ligne de commande de GitHub](https://cli.github.com) :
+
+```sh
+gh attestation verify attackscout-agent_0.3.4_linux_amd64.tar.gz --repo AttackScout/attackscout-agent
+```
+
+Détails, image Docker et vérification hors ligne (en anglais) : [verify what you download](docs/install.md#verify-what-you-download).
 
 ## Démarrage rapide et exemple de sortie
 
@@ -122,7 +134,7 @@ attackscout-agent badge --report maintenant.json
 La sortie ci-dessous est réelle : elle vient de l'outil lancé sur le faux site WordPress et la configuration nginx du dossier `testdata/` de ce dépôt, sur une machine Windows (d'où la ligne « non applicable » pour les droits ; sous Linux ils sont contrôlés). Elle est abrégée : la liste des constats est coupée là où c'est indiqué.
 
 ```text
-AttackScout agent 0.3.3 - analyse locale, en lecture seule
+AttackScout agent 0.3.4 - analyse locale, en lecture seule
 Réseau : rien n'a été envoyé
 root: wordpress
 nginx: nginx
@@ -236,15 +248,16 @@ Il lit les **fichiers** de certificats sur le disque. Il n'ouvre aucune connexio
 | `--online` | Cherche les CVE avec api.osv.dev au lieu de la base locale |
 | `--db DIR` | Répertoire des bases (OSV, KEV de la CISA, EPSS, endoflife.date). Par défaut : cache utilisateur + `attackscout-agent` ; pour root sans `HOME`, ou avec le `HOME` d'un autre compte, `/var/cache/attackscout-agent`. Jamais dans `/tmp`. Root refuse une base qu'un autre compte peut modifier |
 | `--explain` | Sous chaque constat : ce qui pèche en mots simples, le risque, la première action et qui prévenir, et un guide. Toujours présent en JSON (`explain`) |
-| `--baseline FILE` | N'affiche que les constats absents de `FILE`, un rapport `--format json` précédent. `--fail-on` ne porte alors que sur les nouveaux constats |
+| `--baseline FILE` | N'affiche que les constats absents de `FILE`, un rapport `--format json` précédent de la même machine et du même `--root` ; ceux qu'il écarte sont nommés. `--fail-on` ne porte alors que sur les nouveaux constats |
 | `--min-epss P` | Masque les CVE dont le score EPSS est sous `P` (0 à 1, par exemple `0.1`). Les CVE exploitées activement restent affichées |
+| `--repository` | Le dossier est une copie de code source, pas un site servi (CI, pre-commit) : son `.git` est normal, ses droits ne sont pas contrôlés, et cette machine est laissée de côté. Dossier par défaut : le dossier courant |
 | `--share on\|off` | Partage anonyme pour cette exécution (voir [statistiques anonymes](#statistiques-anonymes-seulement-avec-votre-accord)) |
 | `--share-preview` | Affiche sur stderr le résumé anonyme exact qui serait partagé ; n'envoie rien |
 | `--quiet`, `--verbose` | Progression sur stderr : seulement les erreurs, ou chaque fichier lu |
 
 Commandes : `scan`, `affected CVE-ID` (`--root`, `--project`, `--db`, `--online`, `--json`, `--lang`), `db update` (`--db`, `--ecosystems` ; par défaut npm, Packagist, PyPI, NuGet, Go, RubyGems, Maven et l'écosystème du système), `share status|on|off`, `init github|gitlab` (`--dir`, `--force`, `--stdout`), `badge` (`--report`, `--format markdown|html|url`), `version`, `help`.
 
-Codes de sortie : `0` succès, `1` un constat atteint `--fail-on` (`affected` : le serveur est concerné ; `db update` : une source a échoué), `2` erreur d'usage, `3` `affected` ne peut pas conclure (aucune source n'exclut la CVE : rien de publié par la distribution, noyau de la machine hôte, fichier ou dossier illisible, bases absentes ou trop vieilles...). Dans un script, traitez `3` comme « à vérifier », jamais comme « non concerné ». Référence complète (en anglais) : [command line](docs/command-line-reference.md).
+Codes de sortie : `0` succès, `1` un constat atteint `--fail-on` (`affected` : le serveur est concerné ; `db update` : une source a échoué), `2` erreur d'usage, `3` inconnu : `scan` n'a pas pu lire un dossier que vous avez nommé, ou `affected` ne peut pas conclure (aucune source n'exclut la CVE : rien de publié par la distribution, noyau de la machine hôte, fichier ou dossier illisible, bases absentes ou trop vieilles...). Dans un script, traitez `3` comme « à vérifier », jamais comme « non concerné ». Un contrôle « partiel » n'est pas un feu vert : quelque chose, nommé dans le rapport, n'a pas été lu, et le code peut rester `0`. Référence complète (en anglais) : [command line](docs/command-line-reference.md).
 
 ## Utilisation en CI
 
@@ -265,7 +278,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AttackScout/attackscout-agent@v0.3.3
+      - uses: AttackScout/attackscout-agent@v0.3.4
         with:
           fail-on: high
           args: --lang fr
@@ -273,12 +286,14 @@ jobs:
 
 | Plateforme | Comment | Guide (en anglais) |
 |---|---|---|
-| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.3.3`, alertes dans l'onglet Sécurité | [GitHub Actions](docs/github-actions.md) |
+| GitHub Actions | `uses: AttackScout/attackscout-agent@v0.3.4`, alertes dans l'onglet Sécurité | [GitHub Actions](docs/github-actions.md) |
 | GitLab CI | `include:` de `ci/gitlab/attackscout-agent.gitlab-ci.yml`, artefacts SARIF et JSON | [GitLab CI](docs/gitlab-ci.md) |
 | Azure DevOps | modèle `ci/azure-devops/attackscout-agent.yml` ou tâche `AttackScoutAgent@0` | [Azure DevOps](docs/azure-devops.md) |
-| Autre | `attackscout-agent scan --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
+| Autre | `attackscout-agent scan --repository --format sarif --output results.sarif --fail-on high` | [Use in CI](docs/ci-integration.md) |
 
-Sur un serveur, la même commande fonctionne depuis cron ou un script de déploiement.
+Un `.env` d'exemple ou une clé des tests fait échouer le job ? [Écartez-le avec une référence](docs/ci-integration.md#leave-out-an-example-file) (en anglais).
+
+Sur un serveur, la même commande fonctionne depuis cron ou un script de déploiement ; dans cron, donnez [le chemin complet du programme](docs/ci-integration.md#cron-on-a-server).
 
 ## Réseau : ce qui sort de la machine
 
@@ -297,13 +312,15 @@ Comment c'est garanti : `nonetwork_test.go` analyse chaque fichier source et seu
 
 ### Statistiques anonymes (seulement avec votre accord)
 
-**Rien sans votre oui.** À la première analyse lancée dans un terminal, l'agent pose une seule question : « Partager vos résultats de façon anonyme pour enrichir la base AttackScout (statistiques et études) ? [o/N] ». Seuls `o` ou `oui` activent le partage ; Entrée ou toute autre réponse vaut non. La réponse est enregistrée dans le répertoire de configuration de l'utilisateur (`attackscout-agent/share.json`) et la question n'est plus posée. Sans terminal (CI, cron, redirections) ou avec `--quiet`, aucune question et **aucun envoi**, sauf si vous avez activé le partage vous-même (`attackscout-agent share on`, `--share on` ou `ATTACKSCOUT_SHARE=1`).
+**Pas en service : la 0.3.4 ne pose aucune question et n'envoie rien**, quoi que vous ayez répondu, enregistré ou réglé avant. L'adresse ne reçoit pas encore les résumés. La suite de cette section décrit ce que fera une version ultérieure, une fois votre accord donné.
+
+**Rien sans votre oui.** À la première analyse lancée dans un terminal, l'agent pose une seule question : ce qu'il enverrait, pourquoi, et comment arrêter. Seuls les mots proposés par la question (`oui` ou `o`) activent le partage ; Entrée ou toute autre réponse vaut non. La réponse est enregistrée dans le répertoire de configuration de l'utilisateur (`attackscout-agent/share.json`) et la question n'est plus posée. Un oui donné à la question plus courte des versions 0.2.6 à 0.3.3 ne compte plus : la question est reposée. Un non reste un non. Sans terminal (CI, cron, redirections) ou avec `--quiet`, aucune question et **aucun envoi**, sauf si vous avez activé le partage vous-même (`attackscout-agent share on`, `--share on` ou `ATTACKSCOUT_SHARE=1`).
 
 - **Ce qui est envoyé, une fois par analyse,** à `https://attackscout.com/api/v1/agent/partage` : version de l'agent, système et architecture, commande (`scan`, `affected`), durée, mode CVE, noms et versions des environnements d'exécution, serveurs web, CMS, frameworks et Terraform, noms et versions des dépendances et paquets système **qui ont un avis public**, identifiants des constats et des CVE avec leur gravité et le drapeau KEV, le nombre par gravité, le jour, et un identifiant aléatoire renouvelé chaque mois calendaire.
-- **Jamais envoyé :** nom d'hôte, chemins, noms de fichiers, domaine, adresse IP (le serveur ne la conserve pas), contenu des fichiers, noms d'utilisateurs, noms de paquets privés, ni aucun identifiant qui dure plus d'un mois. Le serveur ne garde que des totaux par jour, pas les résumés.
+- **Jamais envoyé :** nom d'hôte, chemins, noms de fichiers, domaine, adresse IP (le serveur ne la conserve pas), contenu des fichiers, noms d'utilisateurs, noms de paquets privés, ni aucun identifiant qui dure plus d'un mois. Un nom ou une version qui n'en a pas la forme (adresse d'un registre privé, chemin) est écarté en entier. Le serveur ne garde que des totaux par jour, pas les résumés.
 - **Le voir :** `attackscout-agent scan --share-preview` affiche le résumé exact sur stderr et n'envoie rien.
-- **Retirer votre accord à tout moment :** `attackscout-agent share off`, `--share off` pour une exécution, `ATTACKSCOUT_SHARE=0` ou `DO_NOT_TRACK=1` (ces deux variables l'emportent sur tout le reste, `--share on` compris). `attackscout-agent share status` montre le choix en cours. Un envoi raté est silencieux et ne change jamais le code de sortie.
-- **Pourquoi :** publier des statistiques ouvertes (quelles versions et quelles CVE circulent vraiment) et savoir quels contrôles comptent. La politique de confidentialité d'attackscout.com décrit ce traitement (consentement, RGPD art. 6.1.a).
+- **Retirer votre accord à tout moment :** `attackscout-agent share off`, `--share off` pour une exécution, `ATTACKSCOUT_SHARE=0` ou `DO_NOT_TRACK=1` (ces deux variables l'emportent sur tout le reste, `--share on` compris). Un non enregistré (`share off`, ou votre réponse à la question) l'emporte aussi sur `ATTACKSCOUT_SHARE=1`, jusqu'à `share on`. `attackscout-agent share status` montre le choix en cours. Quand un résumé est envoyé, le rapport le dit, avec l'adresse et ce qu'il contenait ; un envoi raté est dit aussi, et ne change jamais le code de sortie.
+- **Pourquoi :** publier des statistiques ouvertes (quelles versions et quelles CVE circulent vraiment) et savoir quels contrôles comptent. La [politique de confidentialité](https://attackscout.com/privacy#agent) décrit ce traitement (consentement, RGPD art. 6.1.a).
 
 `TestSharePathIsExplicit` vérifie qu'une seule fonction peut envoyer le résumé et que, sans terminal ni choix enregistré, rien n'est envoyé.
 
@@ -323,7 +340,7 @@ Celui-ci est sous licence MIT, gratuit, et s'exécute en local sans compte. Il n
 
 ### Envoie-t-il mes données quelque part ?
 
-Rien sur votre serveur sans votre accord : l'analyse par défaut ne fait aucune requête réseau, et un test échoue si elle en fait. Si vous répondez oui à la question des statistiques anonymes (ou lancez `share on`), chaque analyse envoie un résumé anonyme (ni nom d'hôte, ni chemin, ni domaine). `db update` télécharge des données publiques de vulnérabilités et n'envoie rien sur votre serveur. `--online` envoie à api.osv.dev des noms de paquets, des versions et des écosystèmes, rien d'autre. Statistiques anonymes : voir [statistiques anonymes](#statistiques-anonymes-seulement-avec-votre-accord), accord à retirer avec `attackscout-agent share off` ou `DO_NOT_TRACK=1`.
+Rien sur votre serveur sans votre accord : l'analyse par défaut ne fait aucune requête réseau, et un test échoue si elle en fait. Les statistiques anonymes ne sont pas en service dans la 0.3.4 : rien n'est demandé ni envoyé. `db update` télécharge des données publiques de vulnérabilités et n'envoie rien sur votre serveur. `--online` envoie à api.osv.dev des noms de paquets, des versions et des écosystèmes, rien d'autre. Statistiques anonymes : voir [statistiques anonymes](#statistiques-anonymes-seulement-avec-votre-accord), accord à retirer avec `attackscout-agent share off` ou `DO_NOT_TRACK=1`.
 
 ### Comment repérer des fichiers .env, .git ou de sauvegarde exposés dans la racine web ?
 

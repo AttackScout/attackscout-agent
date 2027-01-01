@@ -15,7 +15,7 @@ func TestMarkdown(t *testing.T) {
 	r := sample()
 	r.Findings[0].Vuln.KEV = true
 	r.Findings[0].Vuln.URL = "https://osv.dev/vulnerability/GO-2099-0001"
-	r.Exploited, r.BaselineHidden = 1, 3
+	r.Exploited, r.BaselineHidden = 1, make([]scan.Finding, 3)
 	// a finding found by its component only, with a pipe in its path
 	dep := inventory.Component{Name: "dep", Version: "1.0.0", InstallPath: "/srv/a|b"}
 	r.Findings = append(r.Findings, scan.Finding{ID: "x", Severity: scan.Medium, Title: i18n.M("eol.supported", "PHP", "8.3.1", "8.3"), Component: &dep})

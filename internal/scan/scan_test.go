@@ -602,3 +602,29 @@ func TestSortEPSSAndFilter(t *testing.T) {
 		t.Fatal("item EPSS")
 	}
 }
+
+func TestServedRoot(t *testing.T) {
+	repo := t.TempDir()
+	for _, d := range []string{".git", "public", "www", "src"} {
+		if err := os.MkdirAll(filepath.Join(repo, d), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		root          string
+		local, served bool // on a machine, in a CI job
+	}{
+		{"/var/www/html", true, true}, {"/var/www/site/current", true, true}, {"/srv/www", true, true}, {"/usr/share/nginx/html/", true, true}, {"/inetpub/wwwroot", true, true},
+		{"/home/x/public_html", true, true}, {"/var/www-data/x", false, false}, {"/home/x/HTTPDOCS", true, true},
+		{"/work/www/www", true, false}, {"/work/web/web", false, false}, {"/work/app", false, false},
+		{filepath.Join(repo, "public"), true, true}, {filepath.Join(repo, "www"), true, true}, {filepath.Join(repo, "src"), false, false}, {repo, false, false},
+	} {
+		if ServedRoot(c.root, false) != c.local || ServedRoot(c.root, true) != c.served {
+			t.Errorf("%s: %v, in CI %v", c.root, ServedRoot(c.root, false), ServedRoot(c.root, true))
+		}
+	}
+	t.Chdir(filepath.Join(repo, "public"))
+	if !ServedRoot(".", true) {
+		t.Error("the current directory is the one that is served")
+	}
+}

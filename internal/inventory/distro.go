@@ -19,6 +19,8 @@ type OSRelease struct {
 	Like    string // ID_LIKE, "debian"
 	Version string // VERSION_ID, "24.04"
 	Name    string // PRETTY_NAME, or ID and VERSION_ID
+	// Codename is VERSION_CODENAME, "noble".
+	Codename string
 }
 
 // ReadOSRelease reads etc/os-release (or usr/lib/os-release) under sysroot.
@@ -53,6 +55,8 @@ func readOSRelease(sysroot string, log *disk.Log) OSRelease {
 			o.Version = v
 		case "PRETTY_NAME":
 			o.Name = v
+		case "VERSION_CODENAME":
+			o.Codename = v
 		}
 	}
 	if o.Name == "" {
@@ -119,7 +123,14 @@ func (o OSRelease) InstallCertificates() string {
 // repositories of Debian and Ubuntu (PostgreSQL, PHP by Ondřej Surý, NodeSource,
 // Docker, nginx.org, MariaDB, Launchpad PPAs) and of the backports: these
 // versions are not the ones the security tracker of the distribution follows.
-var reThirdParty = regexp.MustCompile(`pgdg|nodesource|\+0~20\d{6}|\+maria~|ppa|~bpo|~(debian|ubuntu)\.\d|~(focal|jammy|noble|resolute|bullseye|bookworm|trixie|forky)$|\+(deb\.sury\.org|ubuntu\d\d\.\d\d\.\d\+deb)`)
+// Debian has packages whose version looks like them: 5.5.0+debpgdg-1, and
+// 3+0~20260321+0b77e1b-1.
+var reThirdParty = regexp.MustCompile(`(^|[^a-z])pgdg|nodesource|[+-]dmo|\+0~20\d{6}[^-]*$|\+maria~|ppa|~bpo|~(debian|ubuntu)\.\d|~(focal|jammy|noble|resolute|bullseye|bookworm|trixie|forky)(-\d|$)|\+(deb\.sury\.org|ubuntu\d\d\.\d\d\.\d\+deb)`)
+
+// reUbuntuRevision ends the versions that Ubuntu gives. The compilers that it
+// brings to an older release look like a backport: cargo
+// 1.75.0+dfsg0ubuntu1~bpo0-0ubuntu0.22.04.1.
+var reUbuntuRevision = regexp.MustCompile(`-\d+ubuntu\d[0-9.]*$`)
 
 var reUbuntuMaintainer = regexp.MustCompile(`ubuntu\.com|canonical\.com|debian\.(org|net)|lists\.launchpad\.net`)
 
@@ -128,7 +139,7 @@ var reUbuntuMaintainer = regexp.MustCompile(`ubuntu\.com|canonical\.com|debian\.
 func foreign(eco string, meta any) bool {
 	switch m := meta.(type) {
 	case *dpkgmeta.Metadata:
-		if reThirdParty.MatchString(m.PackageVersion) {
+		if reThirdParty.MatchString(m.PackageVersion) && (eco != "Ubuntu" || !reUbuntuRevision.MatchString(m.PackageVersion)) {
 			return true
 		}
 		// Ubuntu rewrites the maintainer of the packages it builds, except when they
@@ -146,6 +157,13 @@ func foreign(eco string, meta any) bool {
 func unsure(eco string, meta any) bool {
 	m, ok := meta.(*dpkgmeta.Metadata)
 	return ok && eco == "Debian" && !strings.Contains(strings.ToLower(m.Maintainer), "debian")
+}
+
+func maintainer(meta any) string {
+	if m, ok := meta.(*dpkgmeta.Metadata); ok {
+		return m.Maintainer
+	}
+	return ""
 }
 
 // trackedAs returns the package name and version that the security data of

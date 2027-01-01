@@ -92,11 +92,15 @@ func TestBaseline(t *testing.T) {
 	db := localDB(t)
 	proj := npmOnly(t)
 	base := filepath.Join(t.TempDir(), "base.json")
-	if code, _, errs := runT(t, testEnv(), "scan", "--project", proj, "--db", db, "--format", "json", "--output", base); code != ExitOK {
+	if code, _, errs := runT(t, hereEnv(), "scan", "--root", proj, "--project", proj, "--db", db, "--format", "json", "--output", base); code != ExitOK {
 		t.Fatal(errs)
 	}
-	code, out, _ := runT(t, testEnv(), "scan", "--project", proj, "--db", db, "--baseline", base, "--fail-on", "low")
-	if code != ExitOK || strings.Contains(out, "CVE-2021-23337") || !strings.Contains(out, "already in the baseline report are hidden") {
+	code, out, _ := runT(t, hereEnv(), "scan", "--root", proj, "--project", proj, "--db", db, "--baseline", base, "--fail-on", "low")
+	if code != ExitOK || !strings.Contains(out, "vulnerable-component: CVE-2021-23337 lodash") || !strings.Contains(out, "already in the baseline report are hidden") {
+		t.Fatalf("%d\n%s", code, out)
+	}
+	// without --root, nothing says that it is the same directory
+	if code, out, _ = runT(t, hereEnv(), "scan", "--project", proj, "--db", db, "--baseline", base, "--fail-on", "low"); code != ExitFindings || !strings.Contains(out, "nothing is hidden: give the same --root") {
 		t.Fatalf("%d\n%s", code, out)
 	}
 	// without the baseline, the CVE fails the build
@@ -154,7 +158,7 @@ func TestShareUnavailable(t *testing.T) {
 	}
 	// no question while unavailable
 	_, _, errs = runT(t, e, "scan", "--project", npmOnly(t))
-	if strings.Contains(errs, "Share your results") || sent != 0 {
+	if strings.Contains(errs, "May this tool send") || sent != 0 {
 		t.Fatal("question asked while unavailable")
 	}
 	_, _, errs = runT(t, e, "scan", "--project", npmOnly(t), "--share-preview")
@@ -221,7 +225,7 @@ func TestShareOptIn(t *testing.T) {
 	got = nil
 	e := newEnv(t, false, "y\n")
 	code, _, errs := runT(t, e, "scan", "--project", proj, "--db", localDB(t))
-	if code != ExitOK || len(got) != 0 || strings.Contains(errs, "Share your results") {
+	if code != ExitOK || len(got) != 0 || strings.Contains(errs, "May this tool send") {
 		t.Fatalf("%d %d %s", code, len(got), errs)
 	}
 	if _, ok := e.store.Load(); ok {
@@ -235,7 +239,7 @@ func TestShareOptIn(t *testing.T) {
 		}
 		return ""
 	}
-	if _, _, errs = runT(t, e, "scan", "--project", proj); len(got) != 0 || strings.Contains(errs, "Share your results") {
+	if _, _, errs = runT(t, e, "scan", "--project", proj); len(got) != 0 || strings.Contains(errs, "May this tool send") {
 		t.Fatalf("CI: %d %s", len(got), errs)
 	}
 	// --quiet in a terminal: no question
@@ -246,17 +250,17 @@ func TestShareOptIn(t *testing.T) {
 	// terminal, Enter: no, saved, not asked again
 	e = newEnv(t, true, "\n")
 	_, _, errs = runT(t, e, "scan", "--project", proj, "--lang", "fr")
-	if len(got) != 0 || !strings.Contains(errs, "Partager vos résultats de façon anonyme") {
+	if len(got) != 0 || !strings.Contains(errs, "Cet outil peut-il envoyer") {
 		t.Fatalf("%d %s", len(got), errs)
 	}
 	e.stdin = strings.NewReader("y\n")
-	if _, _, errs = runT(t, e, "scan", "--project", proj); len(got) != 0 || strings.Contains(errs, "Share your results") {
+	if _, _, errs = runT(t, e, "scan", "--project", proj); len(got) != 0 || strings.Contains(errs, "May this tool send") {
 		t.Fatalf("asked again after no: %s", errs)
 	}
 	// terminal, yes: one summary without any path, then no question
 	e = newEnv(t, true, "y\n")
 	code, out, errs := runT(t, e, "scan", "--project", proj, "--db", localDB(t))
-	if code != ExitOK || !strings.Contains(errs, "Share your results") || len(got) != 1 || strings.Contains(errs, "not sent") {
+	if code != ExitOK || !strings.Contains(errs, "May this tool send") || len(got) != 1 || !strings.Contains(errs, "not delivered") {
 		t.Fatalf("%d %d\n%s\n%s", code, len(got), out, errs)
 	}
 	data, _ := json.Marshal(got[0])
@@ -290,7 +294,7 @@ func TestShareOptIn(t *testing.T) {
 	e.getenv = func(string) string { return "" }
 	// --share on reports a failed send; "share off" withdraws for good
 	_, _, errs = runT(t, e, "scan", "--project", proj, "--share", "on")
-	if len(got) != 4 || !strings.Contains(errs, "not sent: offline") {
+	if len(got) != 4 || !strings.Contains(errs, "not delivered to "+share.Endpoint+": offline") {
 		t.Fatalf("%d %s", len(got), errs)
 	}
 	_, _, _ = runT(t, e, "share", "off")

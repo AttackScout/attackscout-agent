@@ -13,6 +13,8 @@ var Slugs = map[string]string{
 	"php": "php", "wordpress": "wordpress", "drupal": "drupal", "joomla": "joomla",
 	"nodejs": "nodejs", "dotnet": "dotnet", "react": "react", "nextjs": "nextjs",
 	"nginx": "nginx", "apache": "apache-http-server",
+	// distributions
+	"debian": "debian", "ubuntu": "ubuntu", "alpine": "alpine-linux", "rhel": "rhel", "almalinux": "almalinux", "rocky": "rocky-linux",
 }
 
 // CachePath is where "db update" stores the endoflife.date data of a product.
@@ -24,10 +26,11 @@ func CachePath(dir, product string) string {
 type apiProduct struct {
 	Result struct {
 		Releases []struct {
-			Name    string `json:"name"`
-			IsEOL   bool   `json:"isEol"`
-			EOLFrom string `json:"eolFrom"`
-			Latest  *struct {
+			Name     string `json:"name"`
+			IsEOL    bool   `json:"isEol"`
+			EOLFrom  string `json:"eolFrom"`
+			EOESFrom string `json:"eoesFrom"`
+			Latest   *struct {
 				Name string `json:"name"`
 			} `json:"latest"`
 		} `json:"releases"`
@@ -45,7 +48,7 @@ func ParseAPI(data []byte) ([]Cycle, error) {
 		if r.Name == "" {
 			continue
 		}
-		c := Cycle{Cycle: r.Name, EOL: r.EOLFrom, Ended: r.IsEOL}
+		c := Cycle{Cycle: r.Name, EOL: r.EOLFrom, Ended: r.IsEOL, Extended: r.EOESFrom}
 		if r.Latest != nil {
 			c.Latest = r.Latest.Name
 		}

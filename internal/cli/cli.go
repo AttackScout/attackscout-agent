@@ -129,7 +129,11 @@ Scan flags:
   --output FILE    write the report to FILE instead of the standard output
   --fail-on SEV    exit 1 when a finding is at least critical, high, medium, low or info
   --no-audit-link  hide the link to the free external audit (text and markdown)
-  --sysroot DIR    where to read the dpkg, rpm and apk databases (default: /)
+  --sysroot DIR    where to read the dpkg, rpm and apk databases (default: /);
+                   "" with --root or --project: leave this machine out (CI)
+  --repository     DIR is a checkout of source code (CI), not a site that is served:
+                   leave this machine out, accept its .git, do not check the permissions
+                   (default DIR: the current directory)
   --lang LANG      en (default) or fr
   --online         query api.osv.dev (sends package names, versions and ecosystems only;
                    "affected" also sends the CVE identifier)
@@ -169,11 +173,12 @@ Exit codes:
      db update: a source could not be downloaded
   2  usage error (command, flag, format, severity, language), or the report
      could not be written
-  3  affected: could not tell: no source says that this server is not affected (the
-     distribution has published nothing on this CVE, the kernel is the one of the
-     host, a lockfile or a directory could not be read, CVE databases missing
-     or outdated...). The answer gives the reason and
-     where to look. It never means "not affected".
+  3  unknown. scan: a directory given with --root or --project could not be read,
+     nothing was checked there. affected: no source says that this server is not
+     affected (the distribution has published nothing on this CVE, the kernel is
+     the one of the host, a lockfile or a directory could not be read, CVE
+     databases missing or outdated...). The answer gives the reason and where to
+     look. It never means "not affected".
 
 Examples:
   attackscout-agent db update
@@ -274,6 +279,7 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	sysroot := fs.String("sysroot", e.sysroot, "")
 	failOn := fs.String("fail-on", "none", "")
 	lang := fs.String("lang", "en", "")
+	repository := fs.Bool("repository", false, "")
 	online := fs.Bool("online", false, "")
 	db := fs.String("db", "", "")
 	quiet := fs.Bool("quiet", false, "")
@@ -320,7 +326,7 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 		_, _ = fmt.Fprintln(stderr, "--min-epss takes a probability between 0 and 1 (for example 0.1)")
 		return ExitUsage
 	}
-	var base report.Baseline
+	var base *report.Baseline
 	if *baseline != "" {
 		if base, err = report.LoadBaseline(*baseline); err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
@@ -328,6 +334,20 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 		}
 	}
 	start := e.now()
+	if *repository {
+		switch {
+		case *root == "" && len(projects) == 0:
+			*root, projects = ".", multi{"."}
+		case *root == "":
+			*root = projects[0]
+		}
+		if !given(fs, "sysroot") {
+			*sysroot = ""
+		}
+	}
+	if *repository && *sysroot == "" || withoutMachine(fs, *root, projects) {
+		e = e.projectsOnly()
+	}
 	if *nginx == "" {
 		*nginx = firstDir(e.nginx)
 	}
@@ -335,6 +355,10 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 		*apache = firstDir(e.apache)
 	}
 	var others []string
+	named := append([]string{}, projects...)
+	if *root != "" {
+		named = append(named, *root)
+	}
 	if *root == "" {
 		*root, others = detectRoot(*nginx, *apache, e)
 	}
@@ -344,7 +368,11 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 	if *online {
 		m = onlineMatcher()
 	}
-	o := scan.Options{Root: *root, Projects: dirs, OtherSites: others, Nginx: *nginx, Apache: *apache, Certs: certs,
+	databases := *db // also when it must not be read: its archives are still ours
+	if databases == "" {
+		databases = dbDir
+	}
+	o := scan.Options{Repository: *repository, CI: share.InCI(e.getenv), Databases: databases, Root: *root, Projects: dirs, OtherSites: others, Nginx: *nginx, Apache: *apache, Certs: certs,
 		Now: e.now(), Exec: e.exec, PHPHintDirs: e.phpDirs, Matcher: m, GOOS: e.goos,
 		EOL: eol.Load(dbDir), KEV: vulns.LoadKEV(dbDir), SysRoot: *sysroot,
 		EPSS: func(w map[string]bool) (vulns.EPSS, bool) { return vulns.LoadEPSS(dbDir, w) }}
@@ -365,9 +393,9 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 		}
 	}
 	if base != nil {
-		rep.Findings, rep.BaselineHidden = base.Filter(rep.Findings)
+		rep.Findings, rep.BaselineHidden, rep.BaselineUnused = base.Filter(rep.Findings, *root)
 	}
-	defer shareRun(rep, "scan", e.now().Sub(start), shareMode, *sharePreview, *lang, *quiet, stderr, e)
+	sh := sharing{"scan", e.now().Sub(start), shareMode, *sharePreview, *lang, *quiet, stderr, e, *format == "json"}
 	out := stdout
 	if *output != "" {
 		f, ferr := os.Create(*output)
@@ -378,6 +406,8 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 		defer func() { _ = f.Close() }()
 		out = f
 	}
+	sh.before(&rep)
+	defer sh.after(rep)
 	switch *format {
 	case "json":
 		err = report.JSON(out, rep, version(), *lang)
@@ -399,7 +429,36 @@ func runScan(args []string, stdout, stderr io.Writer, e env) int {
 			}
 		}
 	}
+	// a directory that the user named and that cannot be read: nothing was
+	// checked there, and an exit code 0 would say that all is well
+	for _, d := range named {
+		if err := disk.CheckRoot(d); err != nil {
+			_, _ = fmt.Fprintf(stderr, "%s: nothing was checked there, the result is unknown (exit code %d)\n", disk.Why(d, err).Message().Render("en"), ExitUnknown)
+			return ExitUnknown
+		}
+	}
 	return ExitOK
+}
+
+// withoutMachine tells whether the user excluded this machine: --sysroot "", with
+// the directories to look at. On a CI runner, PHP, Node.js, nginx and Apache
+// are the ones of the runner, not of the project.
+func withoutMachine(fs *flag.FlagSet, root string, projects []string) bool {
+	return given(fs, "sysroot") && fs.Lookup("sysroot").Value.String() == "" && (root != "" || len(projects) > 0)
+}
+
+// given tells whether the user wrote this flag.
+func given(fs *flag.FlagSet, name string) bool {
+	found := false
+	fs.Visit(func(f *flag.Flag) { found = found || f.Name == name })
+	return found
+}
+
+// projectsOnly runs no command and looks at no configuration that the user did
+// not name.
+func (e env) projectsOnly() env {
+	e.exec, e.phpDirs, e.nginx, e.apache = nil, nil, nil, nil
+	return e
 }
 
 // database returns the directory of the databases, "" when they must not be
@@ -474,6 +533,7 @@ func runDBUpdate(args []string, stdout, stderr io.Writer, e env) int {
 			list = append(list, eco)
 		}
 	}
+	announceSize(stderr, dir, vulns.RemoteSizes(context.Background(), archiveHost, vulns.NewHTTPClient(), list))
 	res := vulns.Update(context.Background(), dir, archiveHost, vulns.NewHTTPClient(), list)
 	for k, v := range vulns.UpdateFeeds(context.Background(), dir, kevURL, epssURL, eolBase, vulns.NewHTTPClient(), eol.Slugs, eol.CachePath) {
 		res[k] = v
@@ -501,6 +561,42 @@ func runDBUpdate(args []string, stdout, stderr io.Writer, e env) int {
 		_, _ = fmt.Fprintln(stderr, hint.Render("en"))
 	}
 	return code
+}
+
+// announceSize says how much room the databases take, before their download: 1.4
+// GB for Ubuntu, more than some servers have left. The indexes and the
+// other sources add less than a tenth to the archives.
+func announceSize(w io.Writer, dir string, sizes map[string]int64) {
+	var total int64
+	ecos := make([]string, 0, len(sizes))
+	for eco, n := range sizes {
+		total += n
+		ecos = append(ecos, eco)
+	}
+	if total == 0 {
+		return
+	}
+	sort.Slice(ecos, func(a, b int) bool {
+		if sizes[ecos[a]] != sizes[ecos[b]] {
+			return sizes[ecos[a]] > sizes[ecos[b]]
+		}
+		return ecos[a] < ecos[b]
+	})
+	for i, eco := range ecos {
+		ecos[i] = eco + " " + humanSize(sizes[eco])
+	}
+	_, _ = fmt.Fprintln(w, i18n.M("db.size", dir, humanSize(total+total/12), strings.Join(ecos, ", ")).Render("en"))
+}
+
+// humanSize writes a size as the disks count it: 1 GB is 1000 MB.
+func humanSize(n int64) string {
+	switch {
+	case n >= 1e9:
+		return fmt.Sprintf("%.1f GB", float64(n)/1e9)
+	case n >= 1e6:
+		return fmt.Sprintf("%d MB", n/1e6)
+	}
+	return "1 MB"
 }
 
 // certificatesHint says what to install when this system has no root
@@ -578,11 +674,6 @@ func noSite(dir string) bool {
 	return err == nil && !slices.ContainsFunc(es, func(e os.DirEntry) bool { return !notSites[e.Name()] })
 }
 
-// publicDirs are the names that the frameworks give to the web root inside of
-// the project: public (Laravel, Symfony, Rails), web (Drupal, Yii), pub
-// (Magento), webroot (CakePHP)... The packages are listed one level above.
-var publicDirs = map[string]bool{"public": true, "web": true, "pub": true, "webroot": true, "docroot": true, "wwwroot": true, "dist": true, "build": true}
-
 // projectMarkers tell that a directory is the one of a project.
 var projectMarkers = []string{"composer.json", "composer.lock", "package.json", "Gemfile", "requirements.txt", "pyproject.toml", "go.mod", "pom.xml"}
 
@@ -592,7 +683,7 @@ func withProjects(root string, dirs []string) []string {
 	for _, d := range append([]string{root}, dirs...) {
 		d = filepath.Clean(d)
 		up := filepath.Dir(d)
-		if !publicDirs[strings.ToLower(filepath.Base(d))] || slices.ContainsFunc(out, func(o string) bool { return filepath.Clean(o) == up }) {
+		if !scan.PublicDirs[strings.ToLower(filepath.Base(d))] || slices.ContainsFunc(out, func(o string) bool { return filepath.Clean(o) == up }) {
 			continue
 		}
 		if slices.ContainsFunc(projectMarkers, func(m string) bool {

@@ -53,6 +53,7 @@ const (
 	ReasonNotPublished  = "not_published"    // the distribution lists fixed CVEs only, and not this one
 	ReasonNotAsked      = "advisories_only"  // osv.dev cannot be asked which advisory names a CVE
 	ReasonNotComparable = "not_comparable"   // an installed package that the record names
+	ReasonOtherName     = "other_name"       // the record names a package with a close name only
 	ReasonHostKernel    = GapNoKernel        // the kernel is not a package of this system
 	ReasonOtherKernel   = GapKernel          // the one that runs is not an installed package
 	ReasonUnknownKernel = "unknown_kernel"   // nothing says which kernel runs
@@ -80,7 +81,9 @@ type known struct {
 	rows map[string][]row
 	// families are the packages that the record of the CVE names in any release.
 	families []string
-	kernel   bool
+	// names are the same packages, as the record names them.
+	names  map[string]bool
+	kernel bool
 }
 
 // named is a record of a language ecosystem.
@@ -197,18 +200,24 @@ func (p distroPart) judge(f known, running string, notAsked bool) (*Source, []Re
 	for _, n := range append(slices.Clone(f.families), s.Packages...) {
 		families[family(n)] = true
 	}
-	var bad []string
+	var bad, close []string
 	installed := map[string]bool{} // families of the installed packages
 	for _, i := range p.idx {
 		c := p.comps[i]
+		if c.KernelHeaders() {
+			continue // nothing in it runs: see below for the kernel
+		}
+		named := families[familyOf(p.eco, c.Package)]
 		installed[family(c.Package)], installed[family(c.SourceName())] = true, true
 		rows := rowsFor(p.eco, c, f.rows)
 		name := c.Name + " " + c.Version
 		switch {
-		case c.Foreign && (families[family(c.Package)] || families[family(c.SourceName())]),
-			c.Unsure && len(rows) == 0 && families[family(c.Package)],
+		case c.Foreign && (named || families[familyOf(p.eco, c.SourceName())]),
+			c.Unsure && len(rows) == 0 && named,
 			len(rows) > 0 && !placed(c, p.eco, rows):
 			bad = append(bad, name)
+		case c.Personal && len(rows) == 0 && named && !f.names[c.Package]:
+			close = append(close, name)
 		case len(rows) > 0:
 			s.Installed = append(s.Installed, name)
 		}
@@ -218,6 +227,11 @@ func (p distroPart) judge(f known, running string, notAsked bool) (*Source, []Re
 	if len(bad) > 0 {
 		r := base
 		r.Code, r.Packages = ReasonNotComparable, bad
+		reasons = append(reasons, r)
+	}
+	if len(close) > 0 {
+		r := base
+		r.Code, r.Packages = ReasonOtherName, close
 		reasons = append(reasons, r)
 	}
 	if f.kernel && !runs {
@@ -380,7 +394,7 @@ func kernelPackage(eco, name string) bool {
 		case "linux-pam", "linux-firmware", "linux-base", "linux-atm", "linux-ftpd", "linux-headers":
 			return false
 		}
-		return name == "linux" || strings.HasPrefix(name, "linux-")
+		return name == "linux" || strings.HasPrefix(name, "linux-") && familyOf(eco, name) == "linux"
 	}
 	return name == "kernel" || strings.HasPrefix(name, "kernel-")
 }
@@ -404,8 +418,12 @@ func (k *known) add(eco, id string, m distroMeta, j judgedPackages, main, pro []
 	k.ids = append(k.ids, id)
 	k.kernel = k.kernel || strings.HasPrefix(m.Summary, kernelText)
 	for _, n := range j.Packages {
-		if !slices.Contains(k.families, n) {
-			k.families = append(k.families, n)
+		if k.names == nil {
+			k.names = map[string]bool{}
+		}
+		k.names[n] = true
+		if f := family(n); !slices.Contains(k.families, f) {
+			k.families = append(k.families, f)
 		}
 		// the packages of the other releases tell what the flaw is about
 		k.kernel = k.kernel || len(main)+len(pro) == 0 && kernelPackage(eco, n)

@@ -19,8 +19,9 @@
 // The decision, from the strongest to the weakest:
 //  1. DO_NOT_TRACK=1 or ATTACKSCOUT_SHARE=0: off;
 //  2. --share on|off for this run;
-//  3. ATTACKSCOUT_SHARE=1;
-//  4. the choice saved by "attackscout-agent share on|off" or by the answer;
+//  3. a saved "off" ("attackscout-agent share off", or a no to the question): a
+//     refusal holds until "attackscout-agent share on";
+//  4. ATTACKSCOUT_SHARE=1, or a saved "on";
 //  5. otherwise, in an interactive terminal (not CI), the question is asked
 //     once and the answer saved: only "yes" turns sharing on;
 //  6. otherwise (no terminal, CI, cron, --quiet): off, nothing is saved.
@@ -39,7 +40,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -51,10 +54,16 @@ import (
 // Endpoint receives the summaries.
 const Endpoint = "https://attackscout.com/api/v1/agent/partage"
 
+// PrivacyURL describes the processing, in the six languages of the site. The
+// release is refused while this page does not have the section (see
+// scripts/check-sharing.sh): a version already installed cannot be corrected.
+const PrivacyURL = "https://attackscout.com/privacy#agent"
+
 // Available turns the feature on in this build. When false, the question is
 // never asked and nothing is ever sent, whatever the flags, variables or
-// saved choice.
-var Available = true
+// saved choice. It is false until the address receives the summaries: the tool
+// cannot ask the site without having the consent of the user first.
+var Available = false
 
 // Payload is the summary sent for one run (schema 1).
 type Payload struct {
@@ -103,51 +112,117 @@ func orOther(v string, known map[string]bool) string {
 	return "other"
 }
 
-// publicKinds are sent whatever their advisories: their names are public
-// products (php, nginx, wordpress...). Dependencies and system packages are
-// sent only with a public advisory, so that a private package name never
-// leaves the machine.
+// products are the names of the software that is sent whatever its advisories:
+// constants of this tool, never a name read on the machine. A dependency or
+// a system package is sent only with a public advisory, so that a private
+// package name never leaves the machine.
+var products = map[string]string{
+	"PHP": "PHP", "Node.js": "Node.js", ".NET": ".NET", "nginx": "nginx", "Apache httpd": "Apachehttpd", "IIS": "IIS",
+	"WordPress": "WordPress", "Drupal": "Drupal", "Joomla": "Joomla", "PrestaShop": "PrestaShop",
+	"React": "React", "Next.js": "Next.js", "Terraform": "Terraform", "OpenTofu": "OpenTofu",
+}
+
 var publicKinds = map[string]bool{
 	inventory.KindRuntime: true, inventory.KindWebServer: true, inventory.KindCMS: true,
 	inventory.KindFramework: true, inventory.KindTerraform: true,
 }
 
-// clean keeps the characters the server accepts and cuts to n.
-func clean(s string, n int, extra string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || strings.ContainsRune(extra, r) {
-			b.WriteRune(r)
-		}
-		if b.Len() >= n {
+// ecosystems are the ones of OSV that this tool knows.
+var ecosystems = func() map[string]bool {
+	out := map[string]bool{"": true, "Debian": true, "Ubuntu": true, "Alpine": true, "Red Hat": true, "Rocky Linux": true, "AlmaLinux": true}
+	for _, e := range inventory.Ecosystems {
+		out[e] = true
+	}
+	return out
+}()
+
+// The lengths that the server accepts.
+const (
+	maxName    = 100
+	maxVersion = 64
+)
+
+// versionWords are the words found in the versions of public packages. A
+// version with another one ("2.1.0-customer.3", a token) is not sent: neither is
+// its package.
+var versionWords = regexp.MustCompile(`^(?i:[a-z]|pl|alpha|prealpha|esr|debian|beta|rc|cr|ga|sp|pre|preview|dev|post|final|release|canary|next|snapshot|stable|lts|patch|build|jre|android|incompatible|` +
+	`deb|ubuntu|bpo|esm|dfsg|ds|repack|really|git|hg|svn|cvs|bzr|nmu|exp|el|fc|module|modular|rhel|alma|rocky|gcc|java|bookworm|trixie|bullseye|hurd|fips|ppa|willsync|maysync|mod|rel|gbp)$`)
+
+var (
+	reEpoch   = regexp.MustCompile(`^\d{1,3}:`)
+	reRuns    = regexp.MustCompile(`[0-9]+|[A-Za-z]+`)
+	reShared  = regexp.MustCompile(`^[0-9A-Za-z.+_~^-]+$`)
+	reCommit  = regexp.MustCompile(`(?:git|[.+_-]|\d{8}[.-])([0-9a-f]{7,12})(?:$|[.+_~-])`)
+	reVuln    = regexp.MustCompile(`^([A-Z]{2,12}-)?(CVE-\d{4}-\d{4,7}|GHSA(-[23456789cfghjmpqrvwx]{4}){3}|[A-Z]{2,8}-(\d{4}[-:])?\d{1,8}([-:]\d{1,4})?)$`)
+	reCheckID = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
+	reAgent   = regexp.MustCompile(`^\d+\.\d+\.\d+(-(alpha|beta|rc|next|dev)(\.\d+)?)?$`)
+)
+
+// SharedVersion tells whether v may be sent: numbers, and only the words of
+// versionWords and the short names of commits.
+func SharedVersion(v string) bool {
+	if len(v) > maxVersion {
+		return false
+	}
+	v = strings.TrimPrefix(reEpoch.ReplaceAllString(v, ""), "v")
+	if v == "" || v[0] < '0' || v[0] > '9' || !reShared.MatchString(v) {
+		return false
+	}
+	// a commit after a date or "git": the numbers and the letters are mixed
+	for {
+		m := reCommit.FindStringSubmatchIndex(v)
+		if m == nil || !strings.ContainsAny(v[m[2]:m[3]], "0123456789") {
 			break
 		}
+		v = v[:m[2]] + "0" + v[m[3]:]
 	}
-	return b.String()
+	for _, run := range reRuns.FindAllString(v, -1) {
+		digits := run[0] >= '0' && run[0] <= '9'
+		if digits && len(run) > 14 || !digits && !versionWords.MatchString(run) {
+			return false
+		}
+	}
+	return true
+}
+
+// technology returns what may be sent of a component. Nothing is cleaned: a
+// name or a version that has not the shape expected is left out, whole.
+func technology(it scan.Item) (Technology, bool) {
+	t := Technology{Kind: it.Kind, Name: it.Name, Version: it.Version, Ecosystem: it.Ecosystem}
+	switch {
+	case publicKinds[it.Kind]:
+		if t.Name = products[it.Name]; t.Name == "" {
+			return t, false
+		}
+	case len(it.Vulns) == 0:
+		return t, false
+	case it.Kind != inventory.KindDependency && it.Kind != inventory.KindSystemPackage:
+		t.Name = it.Package // the title of a module is free text
+	}
+	if !publicKinds[it.Kind] && (it.Ecosystem == "" || !inventory.ValidName(it.Ecosystem, t.Name)) {
+		return t, false
+	}
+	return t, reCheckID.MatchString(t.Kind) && ecosystems[t.Ecosystem] && len(t.Name) <= maxName && (t.Version == "" || SharedVersion(t.Version))
 }
 
 // Build makes the payload of a run. Paths, messages and the root, nginx and
 // apache directories of the report are never read here.
 func Build(rep scan.Report, version, command string, d time.Duration, now time.Time, monthID string) Payload {
-	p := Payload{Schema: 1, AgentVersion: clean(version, 32, ".+~-"), OS: orOther(runtime.GOOS, knownOS),
+	p := Payload{Schema: 1, AgentVersion: "dev", OS: orOther(runtime.GOOS, knownOS),
 		Arch: orOther(runtime.GOARCH, knownArch), Command: command, DurationMS: d.Milliseconds(),
 		MonthID: monthID, Date: now.UTC().Format("2006-01-02"), CVEMode: rep.CVEMode,
 		Technologies: []Technology{}, Findings: []Finding{},
 		Counts: map[string]int{"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}}
-	if p.AgentVersion == "" {
-		p.AgentVersion = "dev"
+	if len(version) <= 32 && reAgent.MatchString(version) {
+		p.AgentVersion = version
 	}
 	if p.CVEMode == "" {
 		p.CVEMode = "none"
 	}
 	seen := map[Technology]bool{}
 	for _, it := range rep.Items {
-		if !publicKinds[it.Kind] && len(it.Vulns) == 0 {
-			continue
-		}
-		t := Technology{Kind: clean(it.Kind, 32, "-"), Name: clean(it.Name, 100, "@/._+-"),
-			Version: clean(it.Version, 64, "._+~:-"), Ecosystem: clean(it.Ecosystem, 40, " :._-")}
-		if t.Kind == "" || t.Name == "" || seen[t] || len(p.Technologies) >= maxTechnologies {
+		t, ok := technology(it)
+		if !ok || seen[t] || len(p.Technologies) >= maxTechnologies {
 			continue
 		}
 		seen[t] = true
@@ -157,13 +232,11 @@ func Build(rep scan.Report, version, command string, d time.Duration, now time.T
 	for _, f := range rep.Findings {
 		sev := f.Severity.String()
 		p.Counts[sev]++
-		id := f.ID
-		kev := false
+		x, shape := Finding{ID: f.ID, Severity: sev}, reCheckID
 		if f.Vuln != nil {
-			id, kev = f.Vuln.CVE(), f.Vuln.KEV
+			x.ID, x.KEV, shape = f.Vuln.CVE(), f.Vuln.KEV, reVuln
 		}
-		x := Finding{ID: clean(id, 80, ".:_-"), Severity: sev, KEV: kev}
-		if x.ID == "" || fseen[x] || len(p.Findings) >= maxFindings {
+		if len(x.ID) > 80 || !shape.MatchString(x.ID) || fseen[x] || len(p.Findings) >= maxFindings {
 			continue
 		}
 		fseen[x] = true
@@ -174,11 +247,21 @@ func Build(rep scan.Report, version, command string, d time.Duration, now time.T
 
 // Choice is the saved answer.
 type Choice struct {
-	Share   string `json:"share"`              // "on" or "off"
-	Asked   string `json:"asked,omitempty"`    // day of the answer
-	Month   string `json:"month,omitempty"`    // month of ID, "2006-01"
-	MonthID string `json:"month_id,omitempty"` // random, renewed every month
+	Share string `json:"share"` // "on" or "off"
+	// Question is the version of the question that a yes answers.
+	Question int    `json:"question,omitempty"`
+	Asked    string `json:"asked,omitempty"`    // day of the answer
+	Month    string `json:"month,omitempty"`    // month of ID, "2006-01"
+	MonthID  string `json:"month_id,omitempty"` // random, renewed every month
 }
+
+// QuestionVersion changes with what the question says. A yes to an older one is
+// no longer a yes: the one of 0.2.6 to 0.3.3 left out the system, the duration and the
+// random number of the month. A no stays a no.
+const QuestionVersion = 2
+
+// Agreed tells whether the choice is a yes to the present question.
+func (c Choice) Agreed() bool { return c.Share == "on" && c.Question == QuestionVersion }
 
 // Store reads and writes the choice. Dir is the configuration directory.
 type Store struct{ Dir string }
@@ -227,7 +310,7 @@ func (s Store) Save(c Choice) error {
 // the month changes. It is empty when the choice is not "on".
 func (s Store) MonthID(now time.Time) string {
 	c, ok := s.Load()
-	if !ok || c.Share != "on" {
+	if !ok || !c.Agreed() {
 		return ""
 	}
 	m := now.UTC().Format("2006-01")
@@ -270,24 +353,34 @@ func ParseFlag(v string) (string, error) {
 	return "", fmt.Errorf("unknown value %q for --share (on, off)", v)
 }
 
-// Question is asked once, at the first interactive run without a choice.
-// Only "y", "yes", "o" or "oui" turn sharing on; Enter means no.
+// Question is asked once, at the first interactive run without a choice. Only
+// the words that it proposes turn sharing on; Enter means no.
 var Question = map[string]string{
-	"en": "\nShare your results anonymously to enrich the AttackScout database (statistics and studies)?\n" +
-		"Sent: versions of the detected software, CVE and finding identifiers. Never a host name, path, domain or file content.\n" +
-		"See it: --share-preview. Change your mind: attackscout-agent share on|off. [y/N] ",
-	"fr": "\nPartager vos résultats de façon anonyme pour enrichir la base AttackScout (statistiques et études) ?\n" +
-		"Envoyé : versions des logiciels détectés, identifiants de CVE et de constats. Jamais de nom d'hôte, chemin, domaine ni contenu de fichier.\n" +
-		"Voir : --share-preview. Changer d'avis : attackscout-agent share on|off. [o/N] ",
+	"en": "\nMay this tool send AttackScout an anonymous summary of each scan?\n" +
+		"Purpose: public statistics on the software and the vulnerabilities really found on servers, and knowing which versions of the tool are used.\n" +
+		"Sent: names and versions of the software that has a public advisory and of PHP, Node.js, .NET, the web server, the CMS, the frameworks and Terraform; identifiers and severity of the findings and CVEs, and their number; version of the tool, operating system, architecture, command, duration, day; a random number, renewed every month.\n" +
+		"Never sent: host name, domain, path, content of a file, user name, private package name.\n" +
+		"To see it: attackscout-agent scan --share-preview. To stop at any time: attackscout-agent share off.\n" +
+		"Details: " + PrivacyURL + "\n" +
+		"Answer \"yes\" or \"y\" to agree. Anything else means no. [y/N] ",
+	"fr": "\nCet outil peut-il envoyer à AttackScout un résumé anonyme de chaque analyse ?\n" +
+		"But : des statistiques publiques sur les logiciels et les vulnérabilités réellement présents sur les serveurs, et savoir quelles versions de l'outil sont utilisées.\n" +
+		"Envoyé : noms et versions des logiciels qui ont un avis public, et de PHP, Node.js, .NET, du serveur web, du CMS, des frameworks et de Terraform ; identifiants et gravité des constats et des CVE, et leur nombre ; version de l'outil, système d'exploitation, architecture, commande, durée, jour ; un numéro aléatoire, renouvelé chaque mois.\n" +
+		"Jamais envoyé : nom de la machine, domaine, chemin, contenu d'un fichier, nom d'utilisateur, nom d'un paquet privé.\n" +
+		"Pour le voir : attackscout-agent scan --share-preview. Pour arrêter à tout moment : attackscout-agent share off.\n" +
+		"Détails : " + PrivacyURL + "\n" +
+		"Répondez « oui » ou « o » pour accepter. Toute autre réponse est un non. [o/N] ",
 }
 
-// Yes tells whether an answer to the question is a yes.
-func Yes(answer string) bool {
-	switch strings.ToLower(strings.TrimSpace(answer)) {
-	case "y", "yes", "o", "oui":
-		return true
+// answers are the words that each question proposes.
+var answers = map[string][]string{"en": {"yes", "y"}, "fr": {"oui", "o"}}
+
+// Yes tells whether an answer is one of the words that the question proposes.
+func Yes(lang, answer string) bool {
+	if lang != "fr" {
+		lang = "en"
 	}
-	return false
+	return slices.Contains(answers[lang], strings.ToLower(strings.TrimSpace(answer)))
 }
 
 // InCI tells whether the environment is a CI job, where no question is asked.
@@ -314,27 +407,39 @@ type Decision struct {
 	Now         time.Time
 }
 
+// OptIn tells whether the environment asks for sharing (ATTACKSCOUT_SHARE=1).
+func OptIn(getenv Env) bool {
+	v := strings.ToLower(strings.TrimSpace(getenv("ATTACKSCOUT_SHARE")))
+	return v == "1" || v == "on" || v == "true" || v == "yes"
+}
+
+// Known returns the decision that does not need the question. asks is true
+// when the question remains to be asked.
+func Known(d Decision) (on, asks bool) {
+	if !Available || Optout(d.Getenv) {
+		return false, false
+	}
+	if d.Flag != "" {
+		return d.Flag == "on", false
+	}
+	c, saved := d.Store.Load()
+	switch {
+	case saved && c.Share == "off":
+		return false, false // whatever the variable says
+	case saved && c.Agreed() || OptIn(d.Getenv):
+		return true, false
+	}
+	return false, d.Interactive && d.In != nil && d.Out != nil && !InCI(d.Getenv)
+}
+
 // Decide returns whether this run shares its summary. Sharing needs consent:
 // --share on, ATTACKSCOUT_SHARE=1, a saved "on", or a "yes" to the question
 // asked once in an interactive terminal. Without it (no terminal, CI, cron,
 // Enter, no answer) nothing is sent. DO_NOT_TRACK=1 and ATTACKSCOUT_SHARE=0
 // always win.
 func Decide(d Decision) bool {
-	if !Available || Optout(d.Getenv) {
-		return false
-	}
-	if d.Flag != "" {
-		return d.Flag == "on"
-	}
-	v := strings.ToLower(strings.TrimSpace(d.Getenv("ATTACKSCOUT_SHARE")))
-	if v == "1" || v == "on" || v == "true" || v == "yes" {
-		return true
-	}
-	if c, ok := d.Store.Load(); ok {
-		return c.Share == "on"
-	}
-	if !d.Interactive || d.In == nil || d.Out == nil || InCI(d.Getenv) {
-		return false
+	if on, asks := Known(d); !asks {
+		return on
 	}
 	q := Question["en"]
 	if d.Lang == "fr" {
@@ -347,8 +452,8 @@ func Decide(d Decision) bool {
 		return false // no answer: not saved, asked again next time
 	}
 	c := Choice{Share: "off", Asked: d.Now.UTC().Format("2006-01-02")}
-	if Yes(line) {
-		c.Share = "on"
+	if Yes(d.Lang, line) {
+		c.Share, c.Question = "on", QuestionVersion
 	}
 	_ = d.Store.Save(c)
 	return c.Share == "on"

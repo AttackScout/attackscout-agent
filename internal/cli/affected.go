@@ -21,7 +21,8 @@ import (
 	"github.com/attackscout/attackscout-agent/internal/vulns"
 )
 
-// ExitUnknown: "affected" could not tell. It is never an exit code 0: finding
+// ExitUnknown: "affected" could not tell, or "scan" could not read a directory
+// that the user named. It is never an exit code 0: finding
 // nothing is not a proof.
 const ExitUnknown = 3
 
@@ -65,6 +66,8 @@ type affectedResult struct {
 	Reasons []affectedReason `json:"reasons,omitempty"`
 	Sources []vulns.Source   `json:"sources,omitempty"`
 	Matches []affectedMatch  `json:"matches"`
+	// Summary is the anonymous summary sent with the consent of the user.
+	Summary *scan.Summary `json:"anonymous_summary,omitempty"`
 }
 
 func matchesID(v vulns.Vuln, id string) bool {
@@ -123,6 +126,9 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 	}
 	warnAbsent(stderr, *root, "", "", projects, *sysroot)
 	start := e.now()
+	if withoutMachine(fs, *root, projects) {
+		e = e.projectsOnly()
+	}
 	nginx, apache := firstDir(e.nginx), firstDir(e.apache)
 	named := *root != "" || len(projects) > 0
 	var others []string
@@ -150,6 +156,9 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 		checked = checked || it.CVE != vulns.StateNotChecked
 		for _, v := range it.Vulns {
 			if matchesID(v, id) {
+				if it.Headers {
+					continue // the flaw is in the kernel, not in its headers: Judge says where to look
+				}
 				res.Matches = append(res.Matches, affectedMatch{Component: it.Component, Vuln: v})
 			}
 		}
@@ -186,13 +195,6 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 			res.Hint = hint.Render(*lang)
 		}
 	}
-	if *asJSON {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(res)
-	} else {
-		writeAffected(stdout, res, *lang)
-	}
 	// Only the findings of this CVE are shared, never the rest of the scan.
 	kept := rep.Findings[:0:0]
 	for _, f := range rep.Findings {
@@ -201,7 +203,17 @@ func runAffected(args []string, stdout, stderr io.Writer, e env) int {
 		}
 	}
 	rep.Findings = kept
-	shareRun(rep, "affected", e.now().Sub(start), shareMode, false, *lang, *asJSON, stderr, e)
+	sh := sharing{"affected", e.now().Sub(start), shareMode, false, *lang, *asJSON, stderr, e, false}
+	sh.before(&rep)
+	res.Summary = rep.Summary
+	defer sh.after(rep)
+	if *asJSON {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(res)
+	} else {
+		writeAffected(stdout, res, *lang)
+	}
 	return code
 }
 
@@ -347,7 +359,7 @@ func explainReason(r vulns.Reason, id, lang string) affectedReason {
 	}
 	args := []any{name}
 	switch r.Code {
-	case vulns.ReasonNotComparable:
+	case vulns.ReasonNotComparable, vulns.ReasonOtherName:
 		args = append(args, short(r.Packages))
 	case vulns.ReasonFailed:
 		args = append(args, r.Detail)

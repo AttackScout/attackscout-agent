@@ -203,6 +203,16 @@ func unfixedLines(r scan.Report) []i18n.Msg {
 	if u.Pro > 0 {
 		out = append(out, i18n.M("report.sys.pro", u.Pro, u.ProPackages))
 	}
+	if h := u.Headers; h != nil {
+		names := strings.Join(h.Packages[:min(len(h.Packages), maxListed)], ", ")
+		if len(h.Packages) > maxListed {
+			names += "..."
+		}
+		out = append(out, i18n.M("report.sys.headers", h.CVEs, names))
+		if h.Fixed != "" {
+			out = append(out, i18n.M("report.sys.headers.fix", names, h.Fixed))
+		}
+	}
 	if u.OldKernels > 0 {
 		out = append(out, i18n.M("report.sys.kernel", u.OldKernels))
 	}

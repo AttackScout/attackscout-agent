@@ -2,35 +2,112 @@ name: Release
 
 # Runs goreleaser when a version tag is pushed. The GitHub release is created
 # as a draft (see .goreleaser.yaml): nothing is visible before a maintainer
-# publishes it. The container image is built by docker.yml. Secrets: HOMEBREW_TAP_GITHUB_TOKEN, SCOOP_BUCKET_GITHUB_TOKEN,
-# and optionally AUR_KEY and WINGET_GITHUB_TOKEN.
+# publishes it, and no channel receives anything from here. Publishing the draft starts
+# docker.yml, pypi.yml and channels.yml (Homebrew, Scoop), which refuse a release
+# whose files are not all signed (scripts/check-release.sh).
+#
+# The files are then signed (job "attest"): GitHub gives the job a certificate
+# that lives a few minutes and names this repository, this workflow and this
+# tag. There is no key to keep, to lose or to renew. To verify a file:
+#   gh attestation verify FILE --repo AttackScout/attackscout-agent
+#
+# To start again after a failure: "Re-run failed jobs". The draft is replaced, a
+# published release that is signed is never touched.
 on:
   push:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # the draft
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: .go-version
+      - name: Refuse to build a published release again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          published=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" --jq '.[] | select(.draft == false) | .tag_name')
+          if printf '%s\n' "${published}" | grep -qxF "${GITHUB_REF_NAME}"; then
+            echo "::error::${GITHUB_REF_NAME} is already published"
+            exit 1
+          fi
       - name: Refuse a release without its CHANGELOG.md section
         run: sh scripts/check-changelog.sh "${GITHUB_REF_NAME}"
-      - uses: goreleaser/goreleaser-action@v6
+      - name: Refuse a release that offers the sharing before the site is ready
+        run: sh scripts/check-sharing.sh
+      - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6.4.0
         with:
           distribution: goreleaser
-          version: "~> v2"
+          version: v2.20.7
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
-          SCOOP_BUCKET_GITHUB_TOKEN: ${{ secrets.SCOOP_BUCKET_GITHUB_TOKEN }}
-          AUR_KEY: ${{ secrets.AUR_KEY }}
-          WINGET_GITHUB_TOKEN: ${{ secrets.WINGET_GITHUB_TOKEN }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: checksums
+          path: dist/checksums.txt
+          if-no-files-found: error
+          overwrite: true # "Re-run" keeps the files of the run before
+      - name: Files of the channels, for channels.yml
+        run: |
+          mkdir channels
+          find dist -name attackscout-agent.rb -exec cp {} channels/ ';'
+          find dist -name attackscout-agent.json -exec cp {} channels/ ';'
+          test -s channels/attackscout-agent.rb && test -s channels/attackscout-agent.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: channels
+          path: channels/
+          if-no-files-found: error
+          overwrite: true
+
+  attest:
+    # In its own job: the build and its tools never hold the right to sign.
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # adds the attestation to the draft release
+      id-token: write # the certificate of this run
+      attestations: write
+    steps:
+      - name: Refuse to replace the signature of a published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          signed=$(gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --json isDraft,assets \
+            --jq '(.isDraft | not) and any(.assets[]; .name | endswith(".sigstore.json"))')
+          if [ "${signed}" != false ]; then
+            echo "::error::${GITHUB_REF_NAME} is already published and signed"
+            exit 1
+          fi
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: checksums
+      - name: Sign every file of checksums.txt
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: checksums.txt
+      - name: Add the attestation to the release, to verify without GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          cp "${BUNDLE}" "attackscout-agent_${VERSION#v}.sigstore.json"
+          gh release upload "${VERSION}" "attackscout-agent_${VERSION#v}.sigstore.json" --repo "${GITHUB_REPOSITORY}" --clobber

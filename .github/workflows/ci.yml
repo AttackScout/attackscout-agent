@@ -133,7 +133,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: shellcheck install.sh
-        run: shellcheck install.sh
+        run: shellcheck install.sh scripts/check-sharing.sh scripts/check-release.sh scripts/publish-channel.sh scripts/publish-image.sh ci/github/*.sh
       - name: install.sh installs the latest release
         run: |
           ATTACKSCOUT_INSTALL_DIR="${RUNNER_TEMP}/bin" sh install.sh

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -203,7 +204,7 @@ func (r osvRecord) judgedPackages() judgedPackages {
 	}
 	seen := map[string]bool{}
 	for _, a := range r.Affected {
-		if n := family(a.Package.Name); !seen[n] {
+		if n := a.Package.Name; !seen[n] {
 			seen[n] = true
 			out.Packages = append(out.Packages, n)
 		}
@@ -219,6 +220,27 @@ func family(pkg string) string {
 		return "linux"
 	}
 	return strings.TrimRight(pkg, "0123456789.-")
+}
+
+// families returns the families of the packages of a record.
+func (j judgedPackages) families() []string {
+	var out []string
+	for _, n := range j.Packages {
+		if f := family(n); !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// familyOf is the family of an installed package. Debian has one source for the
+// kernel, linux, or linux-6.1 for the one of a newer release: linux-minidisc
+// has nothing to do with it.
+func familyOf(eco, pkg string) string {
+	if rest, ok := strings.CutPrefix(pkg, "linux-"); ok && eco == "Debian" && (rest == "" || rest[0] < '0' || rest[0] > '9') {
+		return pkg
+	}
+	return family(pkg)
 }
 
 func (r osvRecord) distroMeta() distroMeta {

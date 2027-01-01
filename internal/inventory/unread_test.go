@@ -59,7 +59,7 @@ func TestLockfilesUnread(t *testing.T) {
 		"csproj and its lock":   {map[string]string{"a.csproj": "<Project></Project>", "packages.lock.json": `{"version":1,"dependencies":{}}`}, "", "", ""},
 		"pip pinned":            {map[string]string{"requirements.txt": "# x\n--index-url https://x\n" + pin + "a[b]==1.0 ; python_version < '3' # y\nc==1 \\\n    --hash=sha256:00\n"}, "", "", ""},
 		"pip not pinned":        {map[string]string{"requirements.txt": pin + "requests>=2\n"}, "requirements.txt", disk.DirectOnly, EcoPyPI},
-		"pip from git":          {map[string]string{"requirements.txt": pin + "-e git+https://example.org/a#egg=a\n"}, "requirements.txt", disk.DirectOnly, EcoPyPI},
+		"pip from git":          {map[string]string{"requirements.txt": pin + "-e git+https://example.org/a#egg=a\n"}, "requirements.txt", disk.Hidden, EcoPyPI},
 		"pip include":           {map[string]string{"requirements.txt": pin + "-r other.txt\n"}, "requirements.txt", disk.Skipped, EcoPyPI},
 		"pip include, read":     {map[string]string{"requirements.txt": pin + "-r other.txt\n", "other.txt": "a==1\n"}, "", "", ""},
 		"composer packages":     {map[string]string{"plugin/vendor/composer/installed.json": "{}"}, "vendor", disk.NoLockfile, EcoPackagist},

@@ -2,6 +2,7 @@ package scan
 
 import (
 	"context"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -73,6 +74,46 @@ func CheckEOL(comps []inventory.Component, t *eol.Table, now time.Time) (out []F
 	return out, n, unknown
 }
 
+// systems are the distributions of the end-of-life table, by their ID in
+// etc/os-release.
+var systems = map[string]string{"debian": "debian", "ubuntu": "ubuntu", "alpine": "alpine", "rhel": "rhel", "almalinux": "almalinux", "rocky": "rocky"}
+
+// CheckSystemEOL looks up the end of the security fixes of the distribution
+// under sysroot. A release still followed gives no finding. It returns the
+// same counts as CheckEOL.
+func CheckSystemEOL(sysroot string, t *eol.Table, now time.Time) (out []Finding, n, unknown int) {
+	rel := inventory.ReadOSRelease(sysroot)
+	product := systems[rel.ID]
+	if _, release := rel.Ecosystem(); product == "" || rel.Version == "" || release == "edge" {
+		return nil, 0, 0 // the versions in preparation have no date
+	}
+	st := t.Lookup(product, rel.Version, now)
+	f := Finding{Path: filepath.Join(sysroot, "etc", "os-release"), Certainty: "high"}
+	switch {
+	case !st.Known:
+		f.ID, f.Severity, f.Title = "system-version", Info, i18n.M("eol.system.unknown", rel.Name)
+		return []Finding{f}, 1, 1
+	case st.EOL && product == "ubuntu" && st.Extended != nil && now.Before(*st.Extended) && inventory.UbuntuPro(sysroot):
+		return nil, 1, 0 // the fixes of the subscription go on
+	case st.EOL:
+		f.ID, f.Severity, f.Title = "system-eol", High, i18n.M("eol.system.ended", rel.Name)
+		if st.EOLDate != nil {
+			f.Title = i18n.M("eol.system.ended.date", rel.Name, st.EOLDate.Format("2006-01-02"))
+		}
+		f.Fix = i18n.M("eol.system.fix", st.Label, st.Link)
+		if st.Extended != nil && now.Before(*st.Extended) {
+			f.Fix = i18n.M("eol.system.fix.extended", st.Label, st.Extended.Format("2006-01-02"), st.Link)
+		}
+	case st.EOLDate != nil && st.DaysLeft < soonDays:
+		f.ID, f.Severity = "system-eol-soon", Medium
+		f.Title = i18n.M("eol.system.soon", rel.Name, st.EOLDate.Format("2006-01-02"), st.DaysLeft)
+		f.Fix = i18n.M("eol.system.soon.fix", st.Label, st.Link)
+	default:
+		return nil, 1, 0
+	}
+	return []Finding{f}, 1, 0
+}
+
 func toSeverity(s string) Severity {
 	switch s {
 	case "critical":
@@ -125,9 +166,12 @@ func CheckVulns(ctx context.Context, comps []inventory.Component, m vulns.Matche
 			missing[c.Ecosystem] = true
 		}
 		out.Items[i].CVE = st
+		out.Items[i].Headers = c.KernelHeaders()
 		if st != vulns.StateNotChecked {
 			out.Items[i].Vulns = r.Vulns[i]
-			known += len(r.Vulns[i])
+			if !out.Items[i].Headers {
+				known += len(r.Vulns[i])
+			}
 		}
 	}
 	for _, g := range r.Gaps {
@@ -180,7 +224,7 @@ func findings(items []Item, oldKernels map[int]bool) []Finding {
 	for i := range items {
 		c := &items[i].Component
 		system := c.Kind == inventory.KindSystemPackage
-		if system && oldKernels[i] {
+		if system && (oldKernels[i] || items[i].Headers) {
 			continue
 		}
 		for _, v := range items[i].Vulns {
@@ -220,6 +264,64 @@ type Unfixed struct {
 	Severity map[string]int `json:"by_severity"`
 	// OldKernels are the packages of the kernels replaced by a newer one.
 	OldKernels int `json:"old_kernel_packages,omitempty"`
+	// Headers are the CVEs of the kernel that concern no other installed package
+	// than its headers.
+	Headers *Headers `json:"kernel_headers,omitempty"`
+}
+
+// Headers sums up the CVEs of the kernel attached to its headers.
+type Headers struct {
+	CVEs     int      `json:"cves"`
+	Packages []string `json:"packages"`
+	// Fixed is the version that fixes some of them; empty when there is none.
+	Fixed string `json:"fixed,omitempty"`
+}
+
+// countHeaders returns nil when the packages of the headers have no CVE of
+// their own: the ones of an installed kernel are counted with it.
+func countHeaders(items []Item) *Headers {
+	elsewhere := map[string]bool{}
+	for _, it := range items {
+		if it.Kind == inventory.KindSystemPackage && !it.Headers && !it.OldKernel && kernelSource(it.Component) {
+			for _, v := range it.Vulns {
+				elsewhere[v.CVE()] = true
+			}
+		}
+	}
+	h := &Headers{}
+	seen := map[string]bool{}
+	var fixes []string
+	eco := ""
+	for _, it := range items {
+		if !it.Headers || it.OldKernel {
+			continue
+		}
+		own := false
+		for _, v := range it.Vulns {
+			if elsewhere[v.CVE()] {
+				continue
+			}
+			own, eco, fixes = true, it.Ecosystem, append(fixes, v.Fixed)
+			if !seen[v.CVE()] {
+				seen[v.CVE()] = true
+				h.CVEs++
+			}
+		}
+		if own {
+			h.Packages = append(h.Packages, it.Name)
+		}
+	}
+	if h.CVEs == 0 {
+		return nil
+	}
+	h.Fixed = vulns.LatestFix(eco, fixes)
+	return h
+}
+
+// kernelSource tells whether a package is built from the kernel.
+func kernelSource(c inventory.Component) bool {
+	s := c.SourceName()
+	return s == "linux" || s == "kernel" || strings.HasPrefix(s, "linux-") || strings.HasPrefix(s, "kernel-") || inventory.IsKernelImage(c.Name)
 }
 
 // CountUnfixed sums up the items.
@@ -234,6 +336,9 @@ func CountUnfixed(items []Item) *Unfixed {
 		system = system || it.Ecosystem != ""
 		if it.OldKernel {
 			u.OldKernels++
+			continue
+		}
+		if it.Headers {
 			continue
 		}
 		for _, v := range it.Vulns {
@@ -265,6 +370,7 @@ func CountUnfixed(items []Item) *Unfixed {
 	if !system {
 		return nil
 	}
+	u.Headers = countHeaders(items)
 	return u
 }
 
@@ -332,7 +438,7 @@ func ExploitedUnfixed(items []Item, kev vulns.KEV) []Finding {
 	seen := map[string]bool{}
 	for i := range items {
 		it := &items[i]
-		if it.Kind != inventory.KindSystemPackage || it.OldKernel {
+		if it.Kind != inventory.KindSystemPackage || it.OldKernel || it.Headers {
 			continue
 		}
 		for _, v := range it.Vulns {

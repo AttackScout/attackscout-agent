@@ -110,6 +110,9 @@ func Markdown(w io.Writer, r scan.Report, version, lang string, auditLink bool) 
 	for _, m := range unfixedLines(r) {
 		fmt.Fprintf(&b, "\n%s\n", m.Render(lang))
 	}
+	if m, ok := acceptedLine(r); ok {
+		fmt.Fprintf(&b, "\n%s\n", MDText(m.Render(lang)))
+	}
 	if len(r.Gaps) > 0 {
 		fmt.Fprintf(&b, "\n**%s**\n\n", t("report.gaps"))
 		for _, g := range r.Gaps {
@@ -125,8 +128,18 @@ func Markdown(w io.Writer, r scan.Report, version, lang string, auditLink bool) 
 	if !r.KEVLoaded {
 		fmt.Fprintf(&b, "\n%s\n", t("report.kev.missing"))
 	}
-	if r.BaselineHidden > 0 {
-		fmt.Fprintf(&b, "\n%s\n", t("report.baseline.hidden", r.BaselineHidden))
+	if !r.BaselineUnused.IsZero() {
+		fmt.Fprintf(&b, "\n%s\n", MDText(r.BaselineUnused.Render(lang)))
+	}
+	if n := len(r.BaselineHidden); n > 0 {
+		fmt.Fprintf(&b, "\n%s\n\n", t("report.baseline.hidden", n))
+		for i, l := range hiddenLines(r, lang) {
+			if i == maxMarkdownRows {
+				fmt.Fprintf(&b, "\n%s\n", t("report.md.more", n-maxMarkdownRows))
+				break
+			}
+			fmt.Fprintf(&b, "- %s\n", mdCode(l))
+		}
 	}
 	if auditLink {
 		fmt.Fprintf(&b, "\n%s [%s](%s)\n", t("report.md.external"), t("report.md.external.link"), MarkdownAuditURL)

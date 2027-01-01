@@ -36,6 +36,7 @@ const (
 	Timeout     = "timeout"      //
 	Command     = "command"      // a command that should print its version did not
 	Skipped     = "skipped"      // an entry of the file, see Detail
+	Hidden      = "hidden"       // names a package by an address or a path, which is not shown
 	DirectOnly  = "direct_only"  // the file does not list the indirect dependencies
 	NoLockfile  = "no_lockfile"  // installed packages, without the file that lists them
 	Manifest    = "manifest"     // names the packages wanted, without a lockfile
@@ -149,6 +150,16 @@ func Why(path string, err error) Unread {
 		}
 	}
 	return u
+}
+
+// CheckRoot tells whether a directory that the user names can be read, through
+// its links: a scan that cannot enter it has checked nothing.
+func CheckRoot(dir string) error {
+	real, err := Real(dir)
+	if err != nil {
+		return err
+	}
+	return CheckDir(real)
 }
 
 // CheckDir tells why a directory cannot be listed; nil when it can.
@@ -346,7 +357,7 @@ type Walker struct {
 // directories are never entered. The error is the one of the root itself.
 func (w Walker) Do(fn func(e Entry) bool) error {
 	// a root that is a link (/var/www/site -> releases/42) must be entered
-	real, err := filepath.EvalSymlinks(w.Root)
+	real, err := Real(w.Root)
 	if err == nil {
 		err = CheckDir(real)
 	}
@@ -356,7 +367,7 @@ func (w Walker) Do(fn func(e Entry) bool) error {
 	}
 	within := []string{real}
 	for _, d := range w.Within {
-		if r, err := filepath.EvalSymlinks(d); err == nil {
+		if r, err := Real(d); err == nil {
 			within = append(within, r)
 		}
 	}
@@ -401,13 +412,13 @@ func (w Walker) Do(fn func(e Entry) bool) error {
 
 // Inside tells whether a link leads to a place under root.
 func Inside(link, root string) bool {
-	real, err := filepath.EvalSymlinks(root)
+	real, err := Real(root)
 	return err == nil && inside(link, []string{real})
 }
 
 // inside tells whether a link leads to a place that is read anyway.
 func inside(link string, dirs []string) bool {
-	target, err := filepath.EvalSymlinks(link)
+	target, err := Real(link)
 	if err != nil {
 		return false
 	}

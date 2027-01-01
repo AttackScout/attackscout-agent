@@ -163,7 +163,7 @@ func checkStatus(t *testing.T, out, id string) (status, note string) {
 func TestScanAbsentRoot(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "absent")
 	code, out, errs := runT(t, testEnv(), "scan", "--json", "--quiet", "--sysroot", "", "--db", localDB(t), "--root", root)
-	if code != ExitOK {
+	if code != ExitUnknown {
 		t.Fatalf("exit %d: %s", code, errs)
 	}
 	for _, id := range []string{"sensitive-files", "phpinfo", "permissions", "wp-config", "vulnerabilities"} {

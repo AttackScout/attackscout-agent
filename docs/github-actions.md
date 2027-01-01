@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AttackScout/attackscout-agent@v0.3.3
+      - uses: AttackScout/attackscout-agent@v0.3.4
         with:
           fail-on: high
 ```
@@ -35,11 +35,11 @@ jobs:
 
 | Input | Default | Meaning |
 |---|---|---|
-| `version` | `latest` | Release to install, for example `0.3.3` |
+| `version` | `latest` | Release to install, for example `0.3.4` |
 | `path` | `.` | Directory scanned as web root and project |
 | `args` | | Extra `scan` arguments, for example `--nginx deploy/nginx --lang fr`, or `--sysroot DIR` to scan the packages of an extracted image |
 | `fail-on` | `high` | `critical`, `high`, `medium`, `low`, `info` or `none` |
-| `db-update` | `true` | Download the databases before the scan |
+| `db-update` | `true` | Download the databases before the scan. The job stops, with a message, when the vulnerability data cannot be downloaded after two tries |
 | `ecosystems` | | OSV ecosystems to download, comma-separated; empty for npm, Packagist, PyPI, NuGet, Go, RubyGems and Maven |
 | `upload-sarif` | `true` | Upload to code scanning (needs `security-events: write`) |
 | `sarif-file` | `attackscout-agent.sarif` | Path of the report |
@@ -47,6 +47,8 @@ jobs:
 | `summary` | `true` | Write the Markdown report to the job summary |
 | `pr-comment` | `auto` | On a `pull_request` event, post the Markdown report as one comment updated at each run; `false` turns it off. Needs `pull-requests: write`; pull requests from forks get a read-only token, so the action only warns |
 | `github-token` | `${{ github.token }}` | Token to download the release and to comment |
+
+To accept an example file (a `.env` or a key of the tests), use a reference: `args: --baseline .attackscout-baseline.json`. See [leave out an example file](ci-integration.md#leave-out-an-example-file).
 
 Outputs: `sarif-file`, `exit-code` and `markdown-file` (the Markdown report).
 
@@ -56,11 +58,11 @@ The SARIF report is uploaded even when the threshold fails the job, so the alert
 
 ```yaml
       - run: |
-          curl -fsSLO https://github.com/AttackScout/attackscout-agent/releases/download/v0.3.3/attackscout-agent_0.3.3_linux_amd64.tar.gz
-          tar -xzf attackscout-agent_0.3.3_linux_amd64.tar.gz
+          curl -fsSLO https://github.com/AttackScout/attackscout-agent/releases/download/v0.3.4/attackscout-agent_0.3.4_linux_amd64.tar.gz
+          tar -xzf attackscout-agent_0.3.4_linux_amd64.tar.gz
           ./attackscout-agent db update --ecosystems npm,Packagist,PyPI,NuGet,Go,RubyGems,Maven
-          ./attackscout-agent scan --sysroot "" --root . --project . --format sarif --output results.sarif || true
-          ./attackscout-agent scan --sysroot "" --root . --project . --fail-on high
+          ./attackscout-agent scan --repository --format sarif --output results.sarif || true
+          ./attackscout-agent scan --repository --fail-on high
       - uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:
@@ -76,7 +78,7 @@ The packages of the runner itself (`ubuntu-latest`) are not scanned: they are no
 ```yaml
       - run: |
           mkdir rootfs && docker export "$(docker create my-image)" | tar -x -C rootfs
-      - uses: AttackScout/attackscout-agent@v0.3.3
+      - uses: AttackScout/attackscout-agent@v0.3.4
         with:
           args: --sysroot rootfs
           ecosystems: npm,Packagist,Debian

@@ -25,7 +25,7 @@ steps:
       failOn: high
 ```
 
-Parameters: `version` (`0.3.3`), `path` (`$(Build.SourcesDirectory)`), `failOn` (`critical`, `high`, `medium`, `low`, `info`, `none`), `args`, `dbUpdate` (`true`), `ecosystems`. The template downloads the release archive, checks it against `checksums.txt`, runs `db update`, writes the SARIF report, then runs the scan with the threshold. Linux, macOS and Windows agents are supported (Windows through the Git Bash of the hosted agents).
+Parameters: `version` (`0.3.4`), `path` (`$(Build.SourcesDirectory)`), `failOn` (`critical`, `high`, `medium`, `low`, `info`, `none`), `args`, `dbUpdate` (`true`), `ecosystems`. The template downloads the release archive, checks it against `checksums.txt`, runs `db update`, writes the SARIF report, then runs the scan with the threshold. Linux, macOS and Windows agents are supported (Windows through the Git Bash of the hosted agents).
 
 The system packages of the build agent are not scanned: they are not the ones of your server. Add `--sysroot DIR` to `args` to scan an extracted image.
 

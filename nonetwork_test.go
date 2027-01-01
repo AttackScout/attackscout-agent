@@ -79,7 +79,7 @@ func TestOnlyVulnsImportsNetwork(t *testing.T) {
 
 func TestNetworkPathsAreExplicit(t *testing.T) {
 	allowed := map[string]bool{"onlineMatcher": true, "runDBUpdate": true}
-	networked := map[string]bool{"Online": true, "Update": true, "UpdateFeeds": true, "NewHTTPClient": true}
+	networked := map[string]bool{"Online": true, "Update": true, "UpdateFeeds": true, "RemoteSizes": true, "NewHTTPClient": true}
 	uses := 0
 	for p, f := range sources(t) {
 		alias := ""
@@ -115,8 +115,8 @@ func TestNetworkPathsAreExplicit(t *testing.T) {
 			})
 		}
 	}
-	if uses != 6 {
-		t.Errorf("expected 6 uses of the network functions (Online, NewHTTPClient three times, Update, UpdateFeeds), got %d", uses)
+	if uses != 8 {
+		t.Errorf("expected 8 uses of the network functions (Online, NewHTTPClient four times, RemoteSizes, Update, UpdateFeeds), got %d", uses)
 	}
 }
 
@@ -133,6 +133,7 @@ func TestNoHostsInCode(t *testing.T) {
 		"https://endoflife.date/api/v1/products",
 		"https://epss.empiricalsecurity.com/epss_scores-current.csv.gz",
 		"https://attackscout.com/api/v1/agent/partage", // anonymous summary, only after a yes
+		"https://attackscout.com/privacy#agent",        // printed with the question, never fetched
 		// pages printed by "affected" when it cannot tell, never fetched
 		"https://security-tracker.debian.org/tracker/",
 		"https://ubuntu.com/security/",
@@ -171,6 +172,11 @@ func TestNoHostsInCode(t *testing.T) {
 // reached only after share.Decide returned true; and sharing needs consent:
 // without a terminal and without an explicit choice, Decide says no.
 func TestSharePathIsExplicit(t *testing.T) {
+	// deliberate: the address does not receive the summaries yet (see
+	// scripts/check-sharing.sh, which refuses to publish the contrary)
+	if share.Available {
+		t.Error("this version offers the sharing: check that the address and the privacy page are in service, then change this test")
+	}
 	networked := map[string]bool{"Send": true, "NewHTTPClient": true}
 	uses := 0
 	for p, f := range sources(t) {

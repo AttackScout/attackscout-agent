@@ -47,6 +47,7 @@ func (g *guard) RoundTrip(r *http.Request) (*http.Response, error) {
 var netGuard = &guard{next: http.DefaultTransport}
 
 func TestMain(m *testing.M) {
+	share.Available = true // the tests cover the version that shares
 	http.DefaultTransport = netGuard
 	os.Exit(m.Run())
 }

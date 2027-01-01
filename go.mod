@@ -5,6 +5,7 @@ go 1.26.12
 require (
 	github.com/google/osv-scalibr v0.5.3
 	github.com/ossf/osv-schema/bindings/go v0.0.0-20260424063704-83285ce2a866
+	github.com/pierrec/lz4/v4 v4.1.26
 	google.golang.org/protobuf v1.36.12
 	osv.dev/bindings/go v0.0.0-20260512064147-daa692bbd4ed
 )
@@ -40,7 +41,6 @@ require (
 	github.com/ncruces/go-strftime v1.0.0 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/package-url/packageurl-go v0.1.5 // indirect
-	github.com/pierrec/lz4/v4 v4.1.26 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/pkg/xattr v0.4.12 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect

@@ -93,6 +93,9 @@ type Item struct {
 	Vulns []vulns.Vuln `json:"vulnerabilities,omitempty"`
 	// OldKernel: package of a kernel replaced by a newer installed one.
 	OldKernel bool `json:"old_kernel,omitempty"`
+	// Headers: package of the headers of the kernel. The CVEs of the kernel that
+	// the distribution attaches to it are counted apart (Unfixed.Headers).
+	Headers bool `json:"kernel_headers,omitempty"`
 }
 
 // Report is the full result.
@@ -119,9 +122,34 @@ type Report struct {
 	EPSSLoaded bool     `json:"epss_loaded"`
 	EPSSDate   string   `json:"epss_date,omitempty"`
 	// BaselineHidden: findings hidden because they are in the --baseline report.
-	BaselineHidden int `json:"baseline_hidden,omitempty"`
+	BaselineHidden []Finding `json:"-"`
+	// BaselineUnused says why the --baseline report hid nothing.
+	BaselineUnused i18n.Msg `json:"-"`
 	// EPSSFiltered: CVE findings hidden by --min-epss.
 	EPSSFiltered int `json:"epss_filtered,omitempty"`
+	// Accepted are the version control directories that --repository made
+	// normal, from the root.
+	Accepted []string `json:"accepted_vcs,omitempty"`
+	// Summary is nil when no anonymous summary was sent; Asking: the user is
+	// asked after the report.
+	Summary *Summary `json:"anonymous_summary,omitempty"`
+	Asking  bool     `json:"-"`
+}
+
+// Summary is the anonymous summary of the run, sent with the consent of the
+// user: what left the machine, and where it went.
+type Summary struct {
+	URL string `json:"url"`
+	// Sent: the server accepted it. Otherwise Error says why, and nothing tells
+	// whether a part of it left.
+	Sent  bool   `json:"sent"`
+	Error string `json:"error,omitempty"`
+	// Software and Identifiers are the numbers of names with a version, and of
+	// findings and CVEs, in the summary.
+	Software    int `json:"software"`
+	Identifiers int `json:"identifiers"`
+	// MonthID: it had the random number of the month, which only a saved choice gives.
+	MonthID bool `json:"month_id"`
 }
 
 // Options selects what to scan. Empty fields are skipped.
@@ -149,6 +177,13 @@ type Options struct {
 	EPSS func(wanted map[string]bool) (vulns.EPSS, bool)
 	// SysRoot is where the system package databases are read ("/").
 	SysRoot string
+	// Repository: Root is a checkout of source code, not a site that is served.
+	Repository bool
+	// CI: the scan runs in a CI job (see ServedRoot).
+	CI bool
+	// Databases is the directory of the CVE databases: their archives are not
+	// the backups of a site (see vulns.OwnArchive).
+	Databases string
 	// Progress, when set, is told each step (see inventory.Options.Progress;
 	// scan adds "web-config", "cve" and "checks").
 	Progress func(step string, n, total int, detail string)
@@ -208,6 +243,8 @@ func Run(ctx context.Context, o Options) Report {
 	// 1. End of life
 	prog("checks", 0, 0, "")
 	eolFs, known, unknown := CheckEOL(inv.Components, o.EOL, o.Now)
+	sysFs, sysKnown, sysUnknown := CheckSystemEOL(o.SysRoot, o.EOL, o.Now)
+	eolFs, known, unknown = append(sysFs, eolFs...), known+sysKnown, unknown+sysUnknown
 	switch {
 	case known == 0:
 		add("end-of-life", eolFs, NotChecked, i18n.M("note.eol.none"), 0)
@@ -268,11 +305,18 @@ func Run(ctx context.Context, o Options) Report {
 			add(id, nil, NotChecked, u.Message(), 1)
 		}
 	} else {
-		site("sensitive-files", func(l *disk.Log) []Finding { return CheckSensitive(o.Root, l) })
+		served := o.Repository && ServedRoot(o.Root, o.CI)
+		site("sensitive-files", func(l *disk.Log) (fs []Finding) {
+			fs, rep.Accepted = checkSensitive(o.Root, sensitiveOptions{o.Repository, served, o.Databases}, l)
+			return fs
+		})
 		site("phpinfo", func(l *disk.Log) []Finding { return CheckPHPInfo(o.Root, l) })
-		if o.GOOS == "windows" {
+		switch {
+		case o.GOOS == "windows":
 			add("permissions", nil, NotApplicable, i18n.M("note.perms.windows"), 0)
-		} else {
+		case o.Repository && !served:
+			add("permissions", nil, NotApplicable, i18n.M("note.perms.repository"), 0)
+		default:
 			site("permissions", func(l *disk.Log) []Finding { return CheckPerms(o.Root, l) })
 		}
 		log := &disk.Log{}
